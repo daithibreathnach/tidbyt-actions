@@ -31,14 +31,14 @@ def _onoff(entity):
 def render(temp_c, pump, heater):
     img = Image.new("RGB", (tidbyt.W, tidbyt.H), (0, 0, 0))
     d = ImageDraw.Draw(img)
-    d.text((1, -1), "POOL", font=tidbyt.font(7), fill=BLUE)
+    d.text((1, 0), "POOL", font=tidbyt.font(7), fill=BLUE)
     txt = "--" if temp_c is None else f"{round(temp_c)}\u00b0C"
-    f = tidbyt.fit_font(d, txt, tidbyt.W - 2, [16, 15, 14, 13])
-    d.text((2, 7), txt, font=f, fill=BLUE if temp_c is not None else DIM)
+    f = tidbyt.fit_font(d, txt, tidbyt.W - 2, [14, 13, 12])
+    d.text((2, 9), txt, font=f, fill=BLUE if temp_c is not None else DIM)
 
     def chip(x, name, on):
         col = GREEN if on else DIM
-        d.text((x, 24), f"{name} {'on' if on else 'off'}", font=tidbyt.font(7), fill=col)
+        d.text((x, 24), f"{name} {'on' if on else 'off'}", font=tidbyt.font(6), fill=col)
     chip(1, "PUMP", pump)
     chip(34, "HEAT", heater)
     return img
