@@ -20,7 +20,7 @@ from PIL import Image, ImageDraw
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from lib import tidbyt  # noqa: E402
 
-INSTALLATION_ID = "epoch"
+INSTALLATION_ID = "epoc"   # matches the original NAS slot (not "epoch") so it adopts it
 FRAMES = 60              # seconds of ticking per push (loops after this)
 FRAME_MS = 1000
 
