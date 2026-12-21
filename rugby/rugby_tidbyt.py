@@ -1,23 +1,19 @@
 #!/usr/bin/env python3
 """Ireland men's rugby -- last result + next fixture. Replaces NAS 'rugby' slot.
 
-ESPN's rugby *schedule* endpoint 500s for national teams and the bare
-*scoreboard* only returns a league's current matchday (stale, often no Ireland),
-so this uses ESPN's core API, which cleanly enumerates Ireland's events across
-every competition:
+Source: TheSportsDB (free public key). Unlike ESPN -- whose rugby schedule
+endpoint 500s for national teams and whose core API doesn't ingest a Six Nations
+season until a few weeks before it starts -- TheSportsDB already carries the
+announced Six Nations fixtures months ahead (e.g. the 2027 opener Ireland v
+England on 5 Feb 2027 shows up in Dec 2026). One provider gives both the last
+result (with scores) and the next fixture, so this is simpler and more current
+than the ESPN approach it replaces.
 
-    core.api .../leagues/{coreLeague}/seasons/{year}/teams/3/events
+    eventslast.php?id=137130  -> recent completed results (scores inline)
+    eventsnext.php?id=137130  -> upcoming fixtures
 
-Ireland (team id 3) plays across three competitions: Six Nations (core 8323),
-the Nations Championship / summer+autumn tests (24400) and the Rugby World Cup
-(8337). We gather Ireland's events across those leagues for a small window of
-seasons, then pick the most recent completed match (LAST) and the earliest
-upcoming one (NEXT). Picking the earliest future event across all three leagues
--- rather than hardcoding one -- means the Six Nations fixtures automatically
-become "next" as soon as ESPN ingests them, ahead of the distant RWC pool games.
-
-Date/home-away/winner come inline on the event; only the two score numbers for
-the LAST match need a follow-up fetch.
+137130 = "Ireland Rugby". Key "123" is TheSportsDB's public test key (not a
+secret; fine in a public repo). Layout is lib/sports.render (TITLE / last / next).
 """
 import datetime
 import os
@@ -28,110 +24,78 @@ from lib import tidbyt, sports  # noqa: E402
 
 INSTALLATION_ID = "rugby"
 TITLE = "IRISH RUGBY"
-TEAM = 3
-ME = "IRE"
-CORE_LEAGUES = ["8323", "24400", "8337"]  # Six Nations, Nations Championship, RWC
-CORE = "https://sports.core.api.espn.com/v2/sports/rugby/leagues/{lg}/seasons/{yr}/teams/{t}/events?limit=50"
+TEAM_ID = "137130"          # "Ireland Rugby" on TheSportsDB
+ME = "Ireland Rugby"
+API = "https://www.thesportsdb.com/api/v1/json/123"
+
+# Country -> 3-letter code; falls back to first 3 letters of the country name.
+ABBR = {
+    "England": "ENG", "Scotland": "SCO", "Wales": "WAL", "France": "FRA",
+    "Italy": "ITA", "Australia": "AUS", "New Zealand": "NZL",
+    "South Africa": "RSA", "Argentina": "ARG", "Portugal": "POR",
+    "Japan": "JPN", "Fiji": "FIJ", "Samoa": "SAM", "Tonga": "TON",
+    "Georgia": "GEO", "Romania": "ROU", "Uruguay": "URU", "USA": "USA",
+    "Canada": "CAN", "Chile": "CHI", "Namibia": "NAM", "Spain": "ESP",
+}
 
 
-def _https(ref):
-    return ref.replace("http://", "https://") if ref else ref
+def _abbr(team_name):
+    name = (team_name or "").replace(" Rugby", "").strip()
+    return ABBR.get(name, name[:3].upper() or "?")
 
 
-def _is_me(competitor):
-    ref = ((competitor.get("team") or {}).get("$ref") or "")
-    tail = ref.split("/teams/")[-1].split("?")[0].rstrip("/")
-    return tail == str(TEAM)
+def _dt(e):
+    s = f"{e.get('dateEvent', '')} {e.get('strTime') or '00:00:00'}".strip()
+    for fmt in ("%Y-%m-%d %H:%M:%S", "%Y-%m-%d %H:%M", "%Y-%m-%d"):
+        try:
+            return datetime.datetime.strptime(s, fmt)
+        except ValueError:
+            continue
+    return datetime.datetime.strptime(e["dateEvent"], "%Y-%m-%d")
 
 
-def _opp_abbr(short):
-    """'IRE VS AUS' / 'AUS VS IRE' -> the non-IRE abbreviation."""
-    for part in short.upper().replace(" VS ", " | ").split(" | "):
-        part = part.strip()
-        if part and part != ME:
-            return part
-    return "?"
-
-
-def _score(competitor):
-    ref = _https((competitor.get("score") or {}).get("$ref"))
-    if not ref:
+def _last():
+    res = sports.get(f"{API}/eventslast.php?id={TEAM_ID}").get("results") or []
+    done = [e for e in res if str(e.get("intHomeScore")).strip() not in ("", "None")]
+    if not done:
         return None
-    try:
-        s = sports.get(ref)
-    except Exception:
+    e = max(done, key=lambda x: x.get("dateEvent", ""))
+    home = e.get("strHomeTeam") == ME
+    hs, as_ = int(e["intHomeScore"]), int(e["intAwayScore"])
+    ours, theirs = (hs, as_) if home else (as_, hs)
+    opp = e.get("strAwayTeam") if home else e.get("strHomeTeam")
+    res_c = "W" if ours > theirs else ("L" if ours < theirs else "D")
+    return (res_c, ours, theirs, _abbr(opp))
+
+
+def _next():
+    evs = sports.get(f"{API}/eventsnext.php?id={TEAM_ID}").get("events") or []
+    fut = [e for e in evs if e.get("dateEvent")]
+    if not fut:
         return None
-    v = s.get("value")
-    if v is None:
-        v = s.get("displayValue")
-    try:
-        return int(round(float(v)))
-    except (TypeError, ValueError):
-        return None
-
-
-def _seasons(now):
-    yr = now.year
-    seasons = [yr, yr + 1]
-    if now.month <= 6:  # early year: most recent match may be last autumn
-        seasons.insert(0, yr - 1)
-    return seasons
-
-
-def collect_events(now):
-    events = []
-    for lg in CORE_LEAGUES:
-        for yr in _seasons(now):
-            try:
-                items = sports.get(CORE.format(lg=lg, yr=yr, t=TEAM)).get("items", [])
-            except Exception:
-                continue
-            for it in items:
-                ev = None
-                try:
-                    ev = sports.get(_https(it.get("$ref")))
-                    dt = sports.parse_dt(ev["date"])
-                except Exception:
-                    continue
-                events.append((dt, ev))
-    return events
-
-
-def _me_opp(ev):
-    cs = ((ev.get("competitions") or [{}])[0]).get("competitors", [])
-    me = next((c for c in cs if _is_me(c)), None)
-    opp = next((c for c in cs if c is not me), None)
-    return me, opp
+    e = min(fut, key=lambda x: x["dateEvent"])
+    home = e.get("strHomeTeam") == ME
+    opp = e.get("strAwayTeam") if home else e.get("strHomeTeam")
+    return (_abbr(opp), "H" if home else "A", _dt(e))
 
 
 def fetch():
-    now = datetime.datetime.now(datetime.timezone.utc)
-    events = collect_events(now)
-    past = [(dt, ev) for dt, ev in events if dt <= now]
-    future = [(dt, ev) for dt, ev in events if dt > now]
-
-    last = None
-    if past:
-        dt, ev = max(past, key=lambda x: x[0])
-        me, opp = _me_opp(ev)
-        if me and opp:
-            res = "W" if me.get("winner") else ("L" if opp.get("winner") else "D")
-            last = (res, _score(me), _score(opp), _opp_abbr(ev.get("shortName", "")))
-
-    nxt = None
-    if future:
-        dt, ev = min(future, key=lambda x: x[0])
-        me, _ = _me_opp(ev)
-        ha = "H" if (me and me.get("homeAway") == "home") else "A"
-        nxt = (_opp_abbr(ev.get("shortName", "")), ha, dt)
+    last = nxt = None
+    try:
+        last = _last()
+    except Exception as e:
+        print(f"  (last unavailable: {e})")
+    try:
+        nxt = _next()
+    except Exception as e:
+        print(f"  (next unavailable: {e})")
     return last, nxt
 
 
 def run_once(log=print):
-    try:
-        last, nxt = fetch()
-    except Exception as e:
-        log(f"  ESPN unreachable ({e}) - skipping push")
+    last, nxt = fetch()
+    if last is None and nxt is None:
+        log("  TheSportsDB unreachable - skipping push")
         return 1
     log(f"rugby: last={last} next={nxt}")
     img = sports.render(TITLE, last, nxt)
