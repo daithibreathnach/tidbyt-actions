@@ -55,6 +55,29 @@ def fit_font(draw, text, max_w, sizes):
     return font(sizes[-1])
 
 
+# --- Home Assistant over the tailnet (for HA-bridged apps) ---------------------
+# The workflow joins the tailnet (Tailscale step); HA_URL/HA_TOKEN are secrets.
+
+def ha_configured():
+    return bool(os.environ.get("HA_URL") and os.environ.get("HA_TOKEN"))
+
+
+def ha_state(entity_id):
+    """Full state dict for one HA entity: {state, attributes:{...}, ...}."""
+    url = os.environ["HA_URL"].rstrip("/") + "/api/states/" + entity_id
+    req = urllib.request.Request(url, headers={"Authorization": "Bearer " + os.environ["HA_TOKEN"]})
+    with urllib.request.urlopen(req, timeout=15) as r:
+        return json.load(r)
+
+
+def ha_float(entity_id, default=None):
+    """Numeric state of one HA entity, or `default` if missing/non-numeric."""
+    try:
+        return float(ha_state(entity_id)["state"])
+    except (urllib.error.URLError, ValueError, TypeError, KeyError):
+        return default
+
+
 def _encode(frames, frame_ms):
     """A list of 1+ frames -> base64 WebP (still if one frame, animated if more)."""
     buf = BytesIO()

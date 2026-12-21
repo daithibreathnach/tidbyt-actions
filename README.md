@@ -54,6 +54,19 @@ to drop a `preview.png` without pushing.
 | quakes | quakes | USGS earthquake feed | 20 min |
 | epoch | epoc | Unix epoch clock (no data) | 5 min |
 | solar | solarprod | IW HA over tailnet (Tailscale step) | 15 min |
+| temps | temps3 | IW HA over tailnet (3 thermostat zones, °F) | 15 min |
+| batteries | batteries | IW HA over tailnet (lowest device battery) | 30 min |
+| pool | pool | IW HA over tailnet (pool temp °F + pump/heater) | 15 min |
+| leak | leaksensor | IW HA over tailnet (Droplet flow monitor) | 15 min |
+| housestatus | housestatus | IW HA over tailnet (door lock + occupancy) | 15 min |
+
+### HA-bridge apps (solar, temps, batteries, pool, leak, housestatus)
+
+These read IW Home Assistant, which is **Tailscale-only** (off Nabu Casa). Their
+workflow runs a `tailscale/github-action` step to join the tailnet, then reads HA's
+REST API. They need three extra Secrets — `TS_AUTHKEY` (reusable+ephemeral, `tag:ci`),
+`HA_URL` (`http://<ha-tailnet-ip>:8123`), `HA_TOKEN` (HA long-lived token). The auth
+key expires 90 days out; switch it to a non-expiring Tailscale OAuth client before then.
 
 ## Secrets (you set these; code never contains them)
 
