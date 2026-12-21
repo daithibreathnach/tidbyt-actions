@@ -34,11 +34,11 @@ def _frame(ts):
     d = ImageDraw.Draw(img)
     d.text((1, -1), "EPOCH", font=tidbyt.font(7), fill=GREEN)
     num = str(ts)
-    f = tidbyt.fit_font(d, num, tidbyt.W - 2, [13, 12, 11, 10, 9, 8])
-    d.text(((tidbyt.W - d.textlength(num, font=f)) // 2, 10), num, font=f, fill=WHITE)
-    utc = time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime(ts))
-    uf = tidbyt.font(6)
-    d.text(((tidbyt.W - d.textlength(utc, font=uf)) // 2, 25), utc, font=uf, fill=DIM)
+    f = tidbyt.fit_font(d, num, tidbyt.W - 2, [16, 14, 13, 12, 11, 10])
+    bbox = d.textbbox((0, 0), num, font=f)
+    x = (tidbyt.W - (bbox[2] - bbox[0])) // 2 - bbox[0]
+    y = 9 + (tidbyt.H - 9 - (bbox[3] - bbox[1])) // 2 - bbox[1]
+    d.text((x, y), num, font=f, fill=WHITE)
     return img
 
 
