@@ -52,6 +52,8 @@ to drop a `preview.png` without pushing.
 | bills | utilitybills | Gmail IMAP (SCE + Chelan PUD) | daily |
 | rte | rtenews | RTÉ News RSS | 20 min |
 | quakes | quakes | USGS earthquake feed | 20 min |
+| epoch | epoc | Unix epoch clock (no data) | 5 min |
+| solar | solarprod | IW HA over tailnet (Tailscale step) | 15 min |
 
 ## Secrets (you set these; code never contains them)
 
