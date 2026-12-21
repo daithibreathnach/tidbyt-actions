@@ -54,9 +54,9 @@ to drop a `preview.png` without pushing.
 | quakes | quakes | USGS earthquake feed | 20 min |
 | epoch | epoc | Unix epoch clock (no data) | 5 min |
 | solar | solarprod | IW HA over tailnet (Tailscale step) | 15 min |
-| temps | temps3 | IW HA over tailnet (3 thermostat zones, °F) | 15 min |
+| temps | temps3 | IW HA over tailnet (3 thermostat zones, °C) | 15 min |
 | batteries | batteries | IW HA over tailnet (lowest device battery) | 30 min |
-| pool | pool | IW HA over tailnet (pool temp °F + pump/heater) | 15 min |
+| pool | pool | IW HA over tailnet (pool temp °C + pump/heater) | 15 min |
 | leak | leaksensor | IW HA over tailnet (Droplet flow monitor) | 15 min |
 | housestatus | housestatus | IW HA over tailnet (door lock + occupancy) | 15 min |
 

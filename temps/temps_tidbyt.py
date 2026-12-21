@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 IW indoor temperatures Tidbyt display (3 thermostat zones) via the HA bridge.
-Replaces the NAS 'temps3' slot. Shows Master / Family / Guest zone temps in F.
+Replaces the NAS 'temps3' slot. Shows Master / Family / Guest zone temps in C.
 """
 import os
 import sys
@@ -21,12 +21,12 @@ WHITE = (236, 240, 245)
 DIM = (120, 130, 145)
 
 
-def comfort_color(f):
-    if f is None:
+def comfort_color(c):
+    if c is None:
         return DIM
-    if f < 65:
+    if c < 18:
         return (90, 160, 240)
-    if f > 75:
+    if c > 24:
         return (240, 140, 40)
     return GREEN
 
@@ -50,8 +50,7 @@ def run_once(log=print):
     try:
         rows = []
         for label, ent in ZONES:
-            c = tidbyt.ha_float(ent)
-            rows.append((label, None if c is None else c * 9 / 5 + 32))
+            rows.append((label, tidbyt.ha_float(ent)))  # HA already stores C
     except Exception as e:
         log(f"  IW HA unreachable ({e}) - skipping push")
         return 1
