@@ -1,11 +1,15 @@
 """
 Shared Tidbyt helpers for every app in this repo.
 
-An app builds a 64x32 PIL image (or a list of frames for animation) and calls
-tidbyt.push(img, "<installid>")  /  tidbyt.push_frames(frames, "<installid>").
-Device list + push + fonts + exit-code logic live here, so apps don't copy-paste
-them. Per-device tokens come from the environment (GitHub Secrets); a device with
-no token set is skipped. Nothing here touches the NAS or any local service.
+An app builds a 64x32 PIL image (or a list of frames for animation) and calls:
+  tidbyt.push(img, "<installid>")             one still -> every device
+  tidbyt.push_frames(frames, "<installid>")   animation -> every device
+  tidbyt.push_each(build, "<installid>")       per-device render (location-aware)
+
+Device list + coords + push + fonts + exit-code logic live here, so apps don't
+copy-paste them. Per-device tokens come from the environment (GitHub Secrets); a
+device with no token set is skipped. Nothing here touches the NAS or any local
+service. Coordinates are town-level (public), used by location-aware apps.
 """
 
 import os
@@ -17,11 +21,11 @@ from PIL import ImageFont
 
 W, H = 64, 32
 
-# (device_id, token_env, label). device_id is not secret; the token is read from
-# the named env var. Add a device here and every app pushes to it.
+# (device_id, token_env, label, lat, lon). device_id is not secret; the token is
+# read from the named env var. Add a device here and every app pushes to it.
 DEVICES = [
-    ("motherly-merciful-ultimate-fulmar-362", "TIDBYT_TOKEN_IW", "Indian Wells"),
-    ("unstintingly-blameless-optimistic-takin-59a", "TIDBYT_TOKEN_MANSON", "Manson"),
+    ("motherly-merciful-ultimate-fulmar-362", "TIDBYT_TOKEN_IW", "Indian Wells", 33.72, -116.34),
+    ("unstintingly-blameless-optimistic-takin-59a", "TIDBYT_TOKEN_MANSON", "Manson", 47.89, -120.16),
 ]
 
 _FONT_PATHS = ("/usr/share/fonts/truetype/dejavu/DejaVuSansMono-Bold.ttf",
@@ -51,23 +55,38 @@ def fit_font(draw, text, max_w, sizes):
     return font(sizes[-1])
 
 
+def _encode(frames, frame_ms):
+    """A list of 1+ frames -> base64 WebP (still if one frame, animated if more)."""
+    buf = BytesIO()
+    if len(frames) == 1:
+        frames[0].save(buf, format="WebP", lossless=True)
+    else:
+        frames[0].save(buf, format="WebP", save_all=True, append_images=frames[1:],
+                       duration=frame_ms, loop=0, lossless=True)
+    return base64.b64encode(buf.getvalue()).decode()
+
+
+def _post(device_id, api_key, image_b64, installation_id, background):
+    payload = json.dumps({"image": image_b64, "installationID": installation_id,
+                          "background": background}).encode()
+    req = urllib.request.Request(
+        f"https://api.tidbyt.com/v0/devices/{device_id}/push",
+        data=payload, method="POST",
+        headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=15) as r:
+        return r.status
+
+
 def _push_all(image_b64, installation_id, background, log):
     configured = failed = 0
-    for device_id, token_env, label in DEVICES:
+    for device_id, token_env, label, *_ in DEVICES:
         api_key = os.environ.get(token_env)
         if not api_key:
             log(f"  {label}: no {token_env} set - skipping")
             continue
         configured += 1
         try:
-            payload = json.dumps({"image": image_b64, "installationID": installation_id,
-                                  "background": background}).encode()
-            req = urllib.request.Request(
-                f"https://api.tidbyt.com/v0/devices/{device_id}/push",
-                data=payload, method="POST",
-                headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"})
-            with urllib.request.urlopen(req, timeout=15) as r:
-                log(f"  {label} -> HTTP {r.status}")
+            log(f"  {label} -> HTTP {_post(device_id, api_key, image_b64, installation_id, background)}")
         except Exception as e:
             failed += 1
             log(f"  {label} -> ERROR: {e}")
@@ -78,26 +97,38 @@ def _push_all(image_b64, installation_id, background, log):
 
 
 def push(img, installation_id, *, background=False, log=print):
-    """
-    Push one still `img` to every configured device under `installation_id`.
-    Returns a 0/1 exit code: 0 if every configured device pushed OK, 1 if any
-    push failed or no device is configured (a skipped device is not a failure).
-    """
+    """Push one still `img` to every configured device. Returns 0/1 exit code."""
     if os.environ.get("SAVE_PREVIEW"):
         img.save("preview.png")
-    buf = BytesIO()
-    img.save(buf, format="WebP", lossless=True)
-    return _push_all(base64.b64encode(buf.getvalue()).decode(), installation_id,
-                     background, log)
+    return _push_all(_encode([img], 0), installation_id, background, log)
 
 
 def push_frames(frames, installation_id, *, frame_ms=120, background=False, log=print):
+    """Push an animated WebP (looping, `frame_ms` each) to every device. 0/1 exit code."""
+    return _push_all(_encode(frames, frame_ms), installation_id, background, log)
+
+
+def push_each(build, installation_id, *, frame_ms=120, background=False, log=print):
     """
-    Push an animated WebP (list of 64x32 frames, `frame_ms` each, looping) to
-    every configured device. Same return contract as push().
+    Location-aware push: for each configured device call build(label, lat, lon),
+    which returns a still PIL image or a list of frames, and push THAT to only
+    that device -- so each house shows its own location. Returns 0/1 exit code.
     """
-    buf = BytesIO()
-    frames[0].save(buf, format="WebP", save_all=True, append_images=frames[1:],
-                   duration=frame_ms, loop=0, lossless=True)
-    return _push_all(base64.b64encode(buf.getvalue()).decode(), installation_id,
-                     background, log)
+    configured = failed = 0
+    for device_id, token_env, label, lat, lon in DEVICES:
+        api_key = os.environ.get(token_env)
+        if not api_key:
+            log(f"  {label}: no {token_env} set - skipping")
+            continue
+        configured += 1
+        try:
+            out = build(label, lat, lon)
+            frames = out if isinstance(out, list) else [out]
+            log(f"  {label} -> HTTP {_post(device_id, api_key, _encode(frames, frame_ms), installation_id, background)}")
+        except Exception as e:
+            failed += 1
+            log(f"  {label} -> ERROR: {e}")
+    if configured == 0:
+        log("No devices configured (set TIDBYT_TOKEN_IW and/or TIDBYT_TOKEN_MANSON).")
+        return 1
+    return 1 if failed else 0

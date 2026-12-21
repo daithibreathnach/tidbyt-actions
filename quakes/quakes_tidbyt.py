@@ -1,20 +1,23 @@
 #!/usr/bin/env python3
 """
-Earthquakes Tidbyt display (USGS public feed).
+Earthquakes Tidbyt display (USGS public feed) -- location-aware.
 
 Rewritten from scratch (the NAS original wasn't in the archive) on the NAS-free
 pattern: public data + Actions cron + shared lib, no local dependency.
 
-Shows the largest recent earthquake: magnitude (big, coloured by severity),
-time since it happened, and the place name scrolling along the bottom.
-Reconcile against the live NAS copy on Jan 4 (installID / threshold may differ).
-Run locally with SAVE_PREVIEW=1 to drop a preview.png.
+Each house shows the most RECENT earthquake near IT (per-device render via
+tidbyt.push_each): magnitude (big, coloured by severity), time-since, and the
+distance + bearing + place scrolling along the bottom. Home coords live in
+lib.DEVICES. Reconcile against the live NAS copy on Jan 4 (installID / radius /
+threshold may differ). Run locally with SAVE_PREVIEW=1 to drop a preview.png.
 """
 
 import os
 import sys
 import json
+import math
 import time
+import datetime
 import urllib.request
 from PIL import Image, ImageDraw
 
@@ -30,30 +33,57 @@ except Exception:
 
 INSTALLATION_ID = "quakes"
 UA = {"User-Agent": "tidbyt-quakes/1.0 (personal use)"}
-# Smallest/freshest feed first; fall back only if a window is empty.
-FEEDS = ["4.5_day", "2.5_day", "4.5_week"]
-BASE = "https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/{}.geojson"
+QUERY = "https://earthquake.usgs.gov/fdsnws/event/1/query"
+RADIUS_KM = 500        # how near "near home" means (~310 mi)
+MIN_MAG = 2.5          # smallest magnitude worth showing
+WINDOW_DAYS = 30       # how far back to look for the most recent one
 
 GREEN = (0, 170, 120)
 WHITE = (236, 240, 245)
 DIM   = (120, 130, 145)
-BAND_Y = 23                      # place-name band top (rows 23..31)
-HOLD   = 9                       # frames held at each end of the scroll
+BAND_Y = 23
+HOLD   = 9
 FRAME_MS = 110
 
 
-def largest_quake():
-    for feed in FEEDS:
-        req = urllib.request.Request(BASE.format(feed), headers=UA)
-        with urllib.request.urlopen(req, timeout=20) as r:
-            feats = json.load(r).get("features", [])
-        if feats:
-            top = max(feats, key=lambda f: (f["properties"].get("mag") is not None,
-                                            f["properties"].get("mag") or -99))
-            p = top["properties"]
-            return {"mag": p.get("mag"), "place": (p.get("place") or "Unknown location").strip(),
-                    "time": p.get("time")}
-    raise RuntimeError("no earthquakes in any feed")
+def _haversine_km(lat1, lon1, lat2, lon2):
+    r = 6371.0
+    p1, p2 = math.radians(lat1), math.radians(lat2)
+    dp, dl = math.radians(lat2 - lat1), math.radians(lon2 - lon1)
+    a = math.sin(dp / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(dl / 2) ** 2
+    return 2 * r * math.asin(math.sqrt(a))
+
+
+def _bearing(lat1, lon1, lat2, lon2):
+    p1, p2 = math.radians(lat1), math.radians(lat2)
+    dl = math.radians(lon2 - lon1)
+    y = math.sin(dl) * math.cos(p2)
+    x = math.cos(p1) * math.sin(p2) - math.sin(p1) * math.cos(p2) * math.cos(dl)
+    deg = (math.degrees(math.atan2(y, x)) + 360) % 360
+    return ["N", "NE", "E", "SE", "S", "SW", "W", "NW"][round(deg / 45) % 8]
+
+
+def nearest_recent(lat, lon):
+    start = (datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=WINDOW_DAYS)).strftime("%Y-%m-%d")
+    url = (f"{QUERY}?format=geojson&latitude={lat}&longitude={lon}"
+           f"&maxradiuskm={RADIUS_KM}&minmagnitude={MIN_MAG}"
+           f"&starttime={start}&orderby=time&limit=1")
+    req = urllib.request.Request(url, headers=UA)
+    with urllib.request.urlopen(req, timeout=20) as r:
+        feats = json.load(r).get("features", [])
+    if not feats:
+        return None
+    f = feats[0]
+    p = f["properties"]
+    qlon, qlat = f["geometry"]["coordinates"][0], f["geometry"]["coordinates"][1]
+    dist_km = _haversine_km(lat, lon, qlat, qlon)
+    return {
+        "mag": p.get("mag"),
+        "place": (p.get("place") or "Unknown location").strip(),
+        "time": p.get("time"),
+        "dist_mi": dist_km * 0.621371,
+        "dir": _bearing(lat, lon, qlat, qlon),
+    }
 
 
 def mag_color(m):
@@ -91,16 +121,17 @@ def _static_top(q):
 def build_frames(q):
     fnt = tidbyt.font(7)
     band_h = tidbyt.H - BAND_Y
+    caption = f"{q['dist_mi']:.0f}mi {q['dir']} · {q['place']}"
     measure = ImageDraw.Draw(Image.new("RGB", (tidbyt.W, tidbyt.H)))
-    pw = int(measure.textlength(q["place"], font=fnt))
+    pw = int(measure.textlength(caption, font=fnt))
 
-    if pw <= tidbyt.W - 2:                      # fits: no scroll
+    if pw <= tidbyt.W - 2:
         img = _static_top(q)
-        ImageDraw.Draw(img).text((1, BAND_Y), q["place"], font=fnt, fill=WHITE)
+        ImageDraw.Draw(img).text((1, BAND_Y), caption, font=fnt, fill=WHITE)
         return [img]
 
     strip = Image.new("RGB", (pw + 2, band_h), (0, 0, 0))
-    ImageDraw.Draw(strip).text((1, 0), q["place"], font=fnt, fill=WHITE)
+    ImageDraw.Draw(strip).text((1, 0), caption, font=fnt, fill=WHITE)
     max_off = strip.width - tidbyt.W
 
     def compose(off):
@@ -114,17 +145,33 @@ def build_frames(q):
     return frames
 
 
+def _no_quake(label):
+    img = Image.new("RGB", (tidbyt.W, tidbyt.H), (0, 0, 0))
+    d = ImageDraw.Draw(img)
+    d.text((1, -1), "USGS", font=tidbyt.font(7), fill=GREEN)
+    d.text((2, 9), "No quakes", font=tidbyt.font(8), fill=WHITE)
+    d.text((2, 20), f"<{int(RADIUS_KM * 0.621371)}mi {WINDOW_DAYS}d", font=tidbyt.font(7), fill=DIM)
+    return img
+
+
+def build_for(label, lat, lon, log=print):
+    q = nearest_recent(lat, lon)
+    if not q:
+        log(f"  {label}: no M{MIN_MAG}+ within {RADIUS_KM}km / {WINDOW_DAYS}d")
+        return _no_quake(label)
+    log(f"  {label}: M{q['mag']} {q['dist_mi']:.0f}mi {q['dir']} - {q['place']} ({ago(q['time'])})")
+    return build_frames(q)
+
+
 def run_once(log=print):
-    try:
-        q = largest_quake()
-    except Exception as e:
-        log(f"  USGS feed unavailable ({e}) - skipping push")
-        return 1
-    log(f"largest: M{q['mag']} {q['place']} ({ago(q['time'])} ago)")
-    frames = build_frames(q)
     if os.environ.get("SAVE_PREVIEW"):
+        # preview the first configured device's render
+        _, _, label, lat, lon = tidbyt.DEVICES[0]
+        out = build_for(label, lat, lon, log=log)
+        frames = out if isinstance(out, list) else [out]
         frames[len(frames) // 2].save("preview.png")
-    return tidbyt.push_frames(frames, INSTALLATION_ID, frame_ms=FRAME_MS, log=log)
+    return tidbyt.push_each(lambda label, lat, lon: build_for(label, lat, lon, log=log),
+                            INSTALLATION_ID, frame_ms=FRAME_MS, log=log)
 
 
 if __name__ == "__main__":
