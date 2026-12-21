@@ -102,7 +102,10 @@ def fetch_bills():
     out = {}
     M = imaplib.IMAP4_SSL("imap.gmail.com")
     try:
-        M.login(GMAIL_USER, GMAIL_APP_PASSWORD.replace(" ", ""))
+        # App passwords never contain whitespace; Gmail shows them spaced and a
+        # paste can smuggle in spaces/newlines. imaplib doesn't quote the user,
+        # so any stray whitespace breaks LOGIN ("too many arguments"). Strip both.
+        M.login(GMAIL_USER.strip(), re.sub(r"\s+", "", GMAIL_APP_PASSWORD))
         M.select("INBOX", readonly=True)
         for b in BILLS:
             res = {"amount": None, "due": None, "age_days": None}
