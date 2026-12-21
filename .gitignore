@@ -1,0 +1,7 @@
+__pycache__/
+*.pyc
+# Runtime state: ephemeris, cached TLE, computed passes, preview PNGs.
+# These are rebuilt at runtime and persisted via actions/cache, never committed.
+**/.state/
+*.png
+*.bsp

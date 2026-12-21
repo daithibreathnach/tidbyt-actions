@@ -1,0 +1,56 @@
+name: iss
+
+# ISS visible-pass display -> both Tidbyts.
+# Cron is the loop now. GitHub cron is 5-min minimum and gets delayed under
+# load, so this runs every 30 min; the on-device countdown therefore steps in
+# ~30-min jumps and a live overhead pass (~6 min) will usually be missed. That
+# is an accepted limitation of the Actions model for time-sensitive displays.
+on:
+  schedule:
+    - cron: "*/30 * * * *"
+  workflow_dispatch: {}   # lets you run it by hand from the Actions tab
+
+concurrency:
+  group: iss
+  cancel-in-progress: false
+
+jobs:
+  push:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: System fonts (DejaVu, for the pixel text)
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends fonts-dejavu-core
+
+      - run: pip install -r requirements.txt -r iss/requirements.txt
+
+      # Persist the skyfield ephemeris (~17 MB), cached TLE and computed passes
+      # across runs. Rolling key + prefix restore-keys = "restore newest, save a
+      # fresh entry each run" (Actions caches are immutable per key). This keeps
+      # the 12 h TLE cache alive so Celestrak is hit only ~2x/day, not every run.
+      - name: Restore state cache
+        uses: actions/cache/restore@v4
+        with:
+          path: iss/.state
+          key: iss-state-${{ github.run_id }}
+          restore-keys: iss-state-
+
+      - name: Render and push
+        env:
+          TIDBYT_TOKEN_IW: ${{ secrets.TIDBYT_TOKEN_IW }}
+          TIDBYT_TOKEN_MANSON: ${{ secrets.TIDBYT_TOKEN_MANSON }}
+        run: python iss/iss_tidbyt.py
+
+      - name: Save state cache
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: iss/.state
+          key: iss-state-${{ github.run_id }}

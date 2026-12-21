@@ -1,0 +1,33 @@
+name: bills
+
+# SCE + Chelan PUD electricity totals from Gmail (IMAP, read-only) -> both
+# Tidbyts. Bills are monthly, so once a day is plenty. Stateless.
+on:
+  schedule:
+    - cron: "0 14 * * *"   # 14:00 UTC = ~06:00 PT, once daily
+  workflow_dispatch: {}
+
+concurrency:
+  group: bills
+  cancel-in-progress: false
+
+jobs:
+  push:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: System fonts (DejaVu)
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends fonts-dejavu-core
+      - run: pip install -r requirements.txt
+      - name: Render and push
+        env:
+          GMAIL_USER: ${{ secrets.GMAIL_USER }}
+          GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
+          TIDBYT_TOKEN_IW: ${{ secrets.TIDBYT_TOKEN_IW }}
+          TIDBYT_TOKEN_MANSON: ${{ secrets.TIDBYT_TOKEN_MANSON }}
+        run: python bills/bills_tidbyt.py

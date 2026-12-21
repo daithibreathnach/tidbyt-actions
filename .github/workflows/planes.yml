@@ -1,0 +1,34 @@
+name: planes
+
+# Aircraft overhead each house (adsb.lol) -> both Tidbyts. Stateless.
+# Planes move fast: the original loop pushed every 2 min. GitHub cron can't do
+# 2 min (5-min floor, often late), so this is every 10 min and the display will
+# be noticeably stale -- the weakest fit for the Actions model. A cheap always-on
+# host / Cloud Run would serve this one better.
+on:
+  schedule:
+    - cron: "*/10 * * * *"
+  workflow_dispatch: {}
+
+concurrency:
+  group: planes
+  cancel-in-progress: false
+
+jobs:
+  push:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: System fonts (DejaVu)
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends fonts-dejavu-core
+      - run: pip install -r requirements.txt
+      - name: Render and push
+        env:
+          TIDBYT_TOKEN_IW: ${{ secrets.TIDBYT_TOKEN_IW }}
+          TIDBYT_TOKEN_MANSON: ${{ secrets.TIDBYT_TOKEN_MANSON }}
+        run: python planes/planes_tidbyt.py
