@@ -59,6 +59,13 @@ to drop a `preview.png` without pushing.
 | pool | pool | IW HA over tailnet (pool temp °C + pump/heater) | 15 min |
 | leak | leaksensor | IW HA over tailnet (Droplet flow monitor) | 15 min |
 | housestatus | housestatus | IW HA over tailnet (door lock + occupancy) | 15 min |
+| zihua | zihua | open-meteo (Zihuatanejo 3-day highs, °C) | 6 h |
+| spacex | spacex | Launch Library 2 (next launch + IW-visibility flag) | 30 min |
+| seahawks | seahawks | ESPN NFL (last result + next game) | 2 h |
+| manutd | manutd | ESPN EPL (last result + next match) | 2 h |
+| rugby | rugby | ESPN core API (Ireland men: last result + next fixture) | 2 h |
+| nikibday | nikibday | countdown to date in `NIKIBDAY` Secret | daily |
+| anniversary | anniversary | countdown to date in `ANNIVERSARY` Secret | daily |
 
 ### HA-bridge apps (solar, temps, batteries, pool, leak, housestatus)
 
@@ -75,7 +82,12 @@ gh secret set TIDBYT_TOKEN_IW --repo daithibreathnach/tidbyt-actions
 gh secret set TIDBYT_TOKEN_MANSON --repo daithibreathnach/tidbyt-actions
 gh secret set GMAIL_USER --repo daithibreathnach/tidbyt-actions          # bills
 gh secret set GMAIL_APP_PASSWORD --repo daithibreathnach/tidbyt-actions  # bills
+gh secret set NIKIBDAY --repo daithibreathnach/tidbyt-actions            # countdown date MM-DD
+gh secret set ANNIVERSARY --repo daithibreathnach/tidbyt-actions         # countdown date MM-DD
 ```
+
+Personal countdown dates live only in Secrets (`NIKIBDAY`, `ANNIVERSARY`), never in
+the repo; an unset date makes that app skip cleanly instead of failing.
 
 `TIDBYT_TOKEN_*` are the per-device push JWTs. A device with no token is skipped,
 so you can run one house only.
