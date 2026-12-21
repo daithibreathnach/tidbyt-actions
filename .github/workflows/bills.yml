@@ -1,10 +1,11 @@
 name: bills
 
 # SCE + Chelan PUD electricity totals from Gmail (IMAP, read-only) -> both
-# Tidbyts. Bills are monthly. Stateless. workflow_dispatch to refresh on demand.
+# Tidbyts. Bills are monthly but arrive on drifting days, so check weekly to
+# catch each new bill within ~7d. Stateless. workflow_dispatch to refresh now.
 on:
   schedule:
-    - cron: "0 14 1 * *"   # 14:00 UTC = ~06:00 PT, 1st of each month
+    - cron: "0 14 * * 1"   # 14:00 UTC = ~06:00 PT, every Monday
   workflow_dispatch: {}
 
 concurrency:
