@@ -1,7 +1,8 @@
 """
 Shared Tidbyt helpers for every app in this repo.
 
-An app only has to: build a 64x32 PIL image, then call tidbyt.push(img, "<installid>").
+An app builds a 64x32 PIL image (or a list of frames for animation) and calls
+tidbyt.push(img, "<installid>")  /  tidbyt.push_frames(frames, "<installid>").
 Device list + push + fonts + exit-code logic live here, so apps don't copy-paste
 them. Per-device tokens come from the environment (GitHub Secrets); a device with
 no token set is skipped. Nothing here touches the NAS or any local service.
@@ -50,32 +51,7 @@ def fit_font(draw, text, max_w, sizes):
     return font(sizes[-1])
 
 
-def _push_one(device_id, api_key, img, installation_id, background):
-    buf = BytesIO()
-    img.save(buf, format="WebP", lossless=True)
-    payload = json.dumps({
-        "image": base64.b64encode(buf.getvalue()).decode(),
-        "installationID": installation_id,
-        "background": background,
-    }).encode()
-    req = urllib.request.Request(
-        f"https://api.tidbyt.com/v0/devices/{device_id}/push",
-        data=payload, method="POST",
-        headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"})
-    with urllib.request.urlopen(req, timeout=15) as r:
-        return r.status
-
-
-def push(img, installation_id, *, background=False, log=print):
-    """
-    Push `img` to every configured device under `installation_id`.
-    Set SAVE_PREVIEW=1 to also drop a local preview.png (for local runs).
-    Returns a process exit code: 0 if every configured device pushed OK,
-    1 if any push failed or no device is configured (a skipped device is not
-    a failure), so a bad run shows red in the Actions UI.
-    """
-    if os.environ.get("SAVE_PREVIEW"):
-        img.save("preview.png")
+def _push_all(image_b64, installation_id, background, log):
     configured = failed = 0
     for device_id, token_env, label in DEVICES:
         api_key = os.environ.get(token_env)
@@ -84,7 +60,14 @@ def push(img, installation_id, *, background=False, log=print):
             continue
         configured += 1
         try:
-            log(f"  {label} -> HTTP {_push_one(device_id, api_key, img, installation_id, background)}")
+            payload = json.dumps({"image": image_b64, "installationID": installation_id,
+                                  "background": background}).encode()
+            req = urllib.request.Request(
+                f"https://api.tidbyt.com/v0/devices/{device_id}/push",
+                data=payload, method="POST",
+                headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"})
+            with urllib.request.urlopen(req, timeout=15) as r:
+                log(f"  {label} -> HTTP {r.status}")
         except Exception as e:
             failed += 1
             log(f"  {label} -> ERROR: {e}")
@@ -92,3 +75,29 @@ def push(img, installation_id, *, background=False, log=print):
         log("No devices configured (set TIDBYT_TOKEN_IW and/or TIDBYT_TOKEN_MANSON).")
         return 1
     return 1 if failed else 0
+
+
+def push(img, installation_id, *, background=False, log=print):
+    """
+    Push one still `img` to every configured device under `installation_id`.
+    Returns a 0/1 exit code: 0 if every configured device pushed OK, 1 if any
+    push failed or no device is configured (a skipped device is not a failure).
+    """
+    if os.environ.get("SAVE_PREVIEW"):
+        img.save("preview.png")
+    buf = BytesIO()
+    img.save(buf, format="WebP", lossless=True)
+    return _push_all(base64.b64encode(buf.getvalue()).decode(), installation_id,
+                     background, log)
+
+
+def push_frames(frames, installation_id, *, frame_ms=120, background=False, log=print):
+    """
+    Push an animated WebP (list of 64x32 frames, `frame_ms` each, looping) to
+    every configured device. Same return contract as push().
+    """
+    buf = BytesIO()
+    frames[0].save(buf, format="WebP", save_all=True, append_images=frames[1:],
+                   duration=frame_ms, loop=0, lossless=True)
+    return _push_all(base64.b64encode(buf.getvalue()).decode(), installation_id,
+                     background, log)
