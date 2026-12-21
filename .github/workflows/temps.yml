@@ -2,8 +2,6 @@ name: temps
 
 # IW temps -> both Tidbyts via the Tailscale->HA bridge (HA is Tailscale-only).
 on:
-  schedule:
-    - cron: "*/15 * * * *"
   workflow_dispatch: {}
 
 concurrency:

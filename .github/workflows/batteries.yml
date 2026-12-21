@@ -2,8 +2,6 @@ name: batteries
 
 # IW batteries -> both Tidbyts via the Tailscale->HA bridge (HA is Tailscale-only).
 on:
-  schedule:
-    - cron: "*/30 * * * *"
   workflow_dispatch: {}
 
 concurrency:

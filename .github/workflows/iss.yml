@@ -6,8 +6,6 @@ name: iss
 # ~30-min jumps and a live overhead pass (~6 min) will usually be missed. That
 # is an accepted limitation of the Actions model for time-sensitive displays.
 on:
-  schedule:
-    - cron: "*/30 * * * *"
   workflow_dispatch: {}   # lets you run it by hand from the Actions tab
 
 concurrency:

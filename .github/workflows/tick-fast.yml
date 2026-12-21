@@ -1,0 +1,47 @@
+name: tick-fast
+
+# Reliable external trigger: cron-job.org hits this workflow's workflow_dispatch
+# endpoint every ~15 min (GitHub's own cron is unreliable/throttled for frequent
+# schedules). One job: join the tailnet once (for the HA-bridge apps), then run
+# every frequent app's render+push. One app failing does NOT stop the others;
+# the run goes red if any failed so problems are still visible.
+on:
+  workflow_dispatch: {}
+
+concurrency:
+  group: tick-fast
+  cancel-in-progress: false
+
+jobs:
+  tick:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: System fonts (DejaVu)
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends fonts-dejavu-core
+      - name: Connect to tailnet
+        uses: tailscale/github-action@v3
+        with:
+          authkey: ${{ secrets.TS_AUTHKEY }}   # ephemeral, tag:ci; ACL limits it to HA:8123
+      - run: pip install -r requirements.txt
+      - name: Render and push (fast bucket)
+        env:
+          HA_URL: ${{ secrets.HA_URL }}
+          HA_TOKEN: ${{ secrets.HA_TOKEN }}
+          TIDBYT_TOKEN_IW: ${{ secrets.TIDBYT_TOKEN_IW }}
+          TIDBYT_TOKEN_MANSON: ${{ secrets.TIDBYT_TOKEN_MANSON }}
+        run: |
+          fail=0
+          for a in solar temps batteries pool leak housestatus btc stock planes firewatch quakes rte spacex epoch; do
+            echo "::group::$a"
+            if ! python "$a/${a}_tidbyt.py"; then
+              echo "!! $a failed"; fail=1
+            fi
+            echo "::endgroup::"
+          done
+          exit $fail

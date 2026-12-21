@@ -1,0 +1,41 @@
+name: tick-slow
+
+# cron-job.org hits this every ~2h. Slow-changing apps (sports, weather,
+# countdowns) -- no tailnet needed. One app failing does NOT stop the others;
+# the run goes red if any failed.
+on:
+  workflow_dispatch: {}
+
+concurrency:
+  group: tick-slow
+  cancel-in-progress: false
+
+jobs:
+  tick:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: System fonts (DejaVu)
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends fonts-dejavu-core
+      - run: pip install -r requirements.txt
+      - name: Render and push (slow bucket)
+        env:
+          TIDBYT_TOKEN_IW: ${{ secrets.TIDBYT_TOKEN_IW }}
+          TIDBYT_TOKEN_MANSON: ${{ secrets.TIDBYT_TOKEN_MANSON }}
+          NIKIBDAY: ${{ secrets.NIKIBDAY }}
+          ANNIVERSARY: ${{ secrets.ANNIVERSARY }}
+        run: |
+          fail=0
+          for a in rugby seahawks manutd zihua nikibday anniversary; do
+            echo "::group::$a"
+            if ! python "$a/${a}_tidbyt.py"; then
+              echo "!! $a failed"; fail=1
+            fi
+            echo "::endgroup::"
+          done
+          exit $fail

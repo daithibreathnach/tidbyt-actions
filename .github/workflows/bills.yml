@@ -4,8 +4,6 @@ name: bills
 # Tidbyts. Bills are monthly but arrive on drifting days, so check weekly to
 # catch each new bill within ~7d. Stateless. workflow_dispatch to refresh now.
 on:
-  schedule:
-    - cron: "0 14 * * 1"   # 14:00 UTC = ~06:00 PT, every Monday
   workflow_dispatch: {}
 
 concurrency:

@@ -6,8 +6,6 @@ name: planes
 # be noticeably stale -- the weakest fit for the Actions model. A cheap always-on
 # host / Cloud Run would serve this one better.
 on:
-  schedule:
-    - cron: "*/10 * * * *"
   workflow_dispatch: {}
 
 concurrency:

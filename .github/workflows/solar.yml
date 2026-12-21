@@ -3,8 +3,6 @@ name: solar
 # IW solar -> both Tidbyts. The runner joins the tailnet (Tailscale step) to
 # reach IW Home Assistant, which is Tailscale-only (off Nabu Casa).
 on:
-  schedule:
-    - cron: "*/15 * * * *"
   workflow_dispatch: {}
 
 concurrency:

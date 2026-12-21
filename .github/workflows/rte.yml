@@ -2,8 +2,6 @@ name: rte
 
 # RTÉ News top story -> both Tidbyts. Public RSS, stateless, no local deps.
 on:
-  schedule:
-    - cron: "*/20 * * * *"
   workflow_dispatch: {}
 
 concurrency:
