@@ -51,6 +51,7 @@ to drop a `preview.png` without pushing.
 | planes | planes | adsb.lol | 10 min |
 | bills | utilitybills | Gmail IMAP (SCE + Chelan PUD) | daily |
 | rte | rtenews | RTÉ News RSS | 20 min |
+| quakes | quakes | USGS earthquake feed | 20 min |
 
 ## Secrets (you set these; code never contains them)
 
