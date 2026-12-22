@@ -58,30 +58,54 @@ def render(title, mmdd, accent=GREEN):
     days, target = _days_until(mmdd)
     img = Image.new("RGB", (tidbyt.W, tidbyt.H), (0, 0, 0))
     d = ImageDraw.Draw(img)
-    d.text((1, 0), title, font=tidbyt.font(7), fill=accent)
 
     if days == 0:
+        d.text((1, 0), title, font=tidbyt.font(7), fill=accent)
         _centered(d, "TODAY!", _fit(d, "TODAY!", tidbyt.W - 2, 22,
                                     [20, 18, 16, 14, 13, 12]), 9, 22, WHITE)
         return img, days, target
 
-    # Big bold number on the left; "DAYS" + date stacked bright on the right.
+    # Big bold number filling the full height on the left; title, "DAYS" and date
+    # stacked on the right so the number can be as large as possible.
     big = str(days)
-    nf = _fit(d, big, 30, 24, [26, 24, 22, 20, 18, 16, 14, 13])
+    nf = _fit(d, big, 30, 30, [34, 32, 30, 28, 26, 24, 22, 20, 18, 16, 14])
     nbb = d.textbbox((0, 0), big, font=nf)
-    nx, nband_top, nband_h = 2, 8, 24
-    ny = nband_top + (nband_h - (nbb[3] - nbb[1])) // 2 - nbb[1]
-    d.text((nx, ny), big, font=nf, fill=WHITE)
+    ny = 1 + (30 - (nbb[3] - nbb[1])) // 2 - nbb[1]
+    d.text((2, ny), big, font=nf, fill=WHITE)
 
-    rx = nx + (nbb[2] - nbb[0]) + 5
+    rx = 2 + (nbb[2] - nbb[0]) + 5
     rw = tidbyt.W - rx - 1
+    tf = tidbyt.font(7)
+    tlines = _wrap(d, title, tf, rw)[:2]
+    y = 0
+    for ln in tlines:
+        d.text((rx, y), ln, font=tf, fill=accent)
+        y += 8
+
     lab = "DAY" if days == 1 else "DAYS"
-    lf = _fit(d, lab, rw, 13, [13, 12, 11, 10, 9, 8])
-    d.text((rx, 9), lab, font=lf, fill=WHITE)
+    two = len(tlines) >= 2
+    lf = _fit(d, lab, rw, 9 if two else 13, [10, 9, 8] if two else [13, 12, 11, 10, 9])
+    d.text((rx, y + (0 if two else 1)), lab, font=lf, fill=WHITE)
+
     datestr = f"{target.day} {target.strftime('%b').upper()}"
-    df = _fit(d, datestr, rw, 10, [10, 9, 8, 7, 6])
-    d.text((rx, 22), datestr, font=df, fill=accent)
+    df = _fit(d, datestr, rw, 9, [9, 8, 7, 6])
+    dbb = d.textbbox((0, 0), datestr, font=df)
+    d.text((rx, tidbyt.H - 1 - (dbb[3] - dbb[1]) - dbb[1]), datestr, font=df, fill=accent)
     return img, days, target
+
+
+def _wrap(d, text, f, max_w):
+    lines, cur = [], ""
+    for w in text.split():
+        t = (cur + " " + w).strip()
+        if not cur or d.textlength(t, font=f) <= max_w:
+            cur = t
+        else:
+            lines.append(cur)
+            cur = w
+    if cur:
+        lines.append(cur)
+    return lines
 
 
 def run(installation_id, title, date_env=None, log=print, mmdd=None, accent=GREEN):
