@@ -30,7 +30,7 @@ jobs:
           NIKIBDAY: ${{ secrets.NIKIBDAY }}
         run: |
           fail=0
-          for a in rugby seahawks manutd zihua nikibday daylight irishword spanishword xmas lake passes wilde dwlogo; do
+          for a in rugby seahawks manutd zihua nikibday daylight irishword spanishword xmas lake passes wilde dwlogo prime; do
             echo "::group::$a"
             if ! python "$a/${a}_tidbyt.py"; then
               echo "!! $a failed"; fail=1
