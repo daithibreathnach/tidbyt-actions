@@ -28,10 +28,9 @@ jobs:
           TIDBYT_TOKEN_IW: ${{ secrets.TIDBYT_TOKEN_IW }}
           TIDBYT_TOKEN_MANSON: ${{ secrets.TIDBYT_TOKEN_MANSON }}
           NIKIBDAY: ${{ secrets.NIKIBDAY }}
-          ANNIVERSARY: ${{ secrets.ANNIVERSARY }}
         run: |
           fail=0
-          for a in rugby seahawks manutd zihua nikibday anniversary daylight irishword spanishword xmas lake passes wilde; do
+          for a in rugby seahawks manutd zihua nikibday daylight irishword spanishword xmas lake passes wilde; do
             echo "::group::$a"
             if ! python "$a/${a}_tidbyt.py"; then
               echo "!! $a failed"; fail=1
