@@ -77,20 +77,29 @@ def render(title, mmdd, accent=GREEN):
     rw = tidbyt.W - rx - 1
     tf = tidbyt.font(7)
     tlines = _wrap(d, title, tf, rw)[:2]
-    y = 0
+    ty = 0
     for ln in tlines:
-        d.text((rx, y), ln, font=tf, fill=accent)
-        y += 8
+        d.text((rx, ty), ln, font=tf, fill=accent)
+        ty += 8  # ty = bottom of the title block
 
-    lab = "DAY" if days == 1 else "DAYS"
-    two = len(tlines) >= 2
-    lf = _fit(d, lab, rw, 9 if two else 13, [10, 9, 8] if two else [13, 12, 11, 10, 9])
-    d.text((rx, y + (0 if two else 1)), lab, font=lf, fill=WHITE)
-
+    # Date pinned to the bottom-right first, so we know how much room is left.
     datestr = f"{target.day} {target.strftime('%b').upper()}"
     df = _fit(d, datestr, rw, 9, [9, 8, 7, 6])
     dbb = d.textbbox((0, 0), datestr, font=df)
-    d.text((rx, tidbyt.H - 1 - (dbb[3] - dbb[1]) - dbb[1]), datestr, font=df, fill=accent)
+    dh = dbb[3] - dbb[1]
+    date_top = tidbyt.H - 1 - dh
+
+    # "DAYS" label only in the measured gap between title and date, so it can
+    # never overlap either (a 2-line title simply leaves no room and we skip it).
+    lab = "DAY" if days == 1 else "DAYS"
+    gap = date_top - ty
+    if gap >= 8:
+        lf = _fit(d, lab, rw, min(13, gap), [13, 12, 11, 10, 9, 8])
+        lbb = d.textbbox((0, 0), lab, font=lf)
+        ly = ty + (gap - (lbb[3] - lbb[1])) // 2 - lbb[1]
+        d.text((rx, ly), lab, font=lf, fill=WHITE)
+
+    d.text((rx, date_top - dbb[1]), datestr, font=df, fill=accent)
     return img, days, target
 
 

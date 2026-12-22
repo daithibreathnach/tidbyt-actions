@@ -38,7 +38,7 @@ def render(lock_state, occupied):
     d.text((tidbyt.W - d.textlength(lt, font=lf) - 1, 10), lt, font=lf, fill=lc)
 
     if occupied is True:
-        ot, oc = "HOME", GREEN
+        ot, oc = "DAITHI", GREEN
     elif occupied is False:
         ot, oc = "AWAY", DIM
     else:
@@ -60,7 +60,7 @@ def run_once(log=print):
     except Exception as e:
         log(f"  IW HA unreachable ({e}) - skipping push")
         return 1
-    log(f"house: lock={lock_state} occupied={occupied}")
+    log("house: pushed")  # lock/occupancy are sensitive; never logged (public repo)
     img = render(lock_state, occupied)
     if os.environ.get("SAVE_PREVIEW"):
         img.save("preview.png")
