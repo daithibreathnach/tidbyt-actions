@@ -108,18 +108,24 @@ def render(temp, code, hi, lo):
     d.text((1, 0), "MANSON", font=tidbyt.font(8), fill=DIM)
     draw_icon(d, code, 47, 1)
 
+    # Big current temp, fit into the left column so it never reaches the hi/lo.
     txt = "--" if temp is None else f"{round(temp)}\u00b0"
-    d.text((1, 9), txt, font=tidbyt.font(15), fill=temp_color(temp))
+    tf = tidbyt.fit_font(d, txt, 36, [16, 15, 14, 13, 12, 11])
+    d.text((1, 10), txt, font=tf, fill=temp_color(temp))
 
+    # Hi/Lo stacked on the right, each right-aligned so it can't run off-screen.
     sf = tidbyt.font(8)
     hs = "--" if hi is None else f"{round(hi)}\u00b0"
     ls = "--" if lo is None else f"{round(lo)}\u00b0"
-    x = 34
-    d.text((x, 23), "H", font=sf, fill=DIM)
-    d.text((x + 6, 23), hs, font=sf, fill=WARM)
-    x2 = x + 6 + int(d.textlength(hs, font=sf)) + 3
-    d.text((x2, 23), "L", font=sf, fill=DIM)
-    d.text((x2 + 6, 23), ls, font=sf, fill=COLD)
+
+    def rline(y, label, val, vcol):
+        vw = d.textlength(val, font=sf)
+        d.text((tidbyt.W - 1 - vw, y), val, font=sf, fill=vcol)
+        lw = d.textlength(label, font=sf)
+        d.text((tidbyt.W - 2 - vw - lw, y), label, font=sf, fill=DIM)
+
+    rline(12, "H", hs, WARM)
+    rline(22, "L", ls, COLD)
     return img
 
 
