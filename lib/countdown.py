@@ -39,38 +39,48 @@ def _days_until(mmdd):
     return (target - today).days, target
 
 
+def _fit(d, text, max_w, max_h, sizes):
+    for s in sizes:
+        f = tidbyt.font(s)
+        bb = d.textbbox((0, 0), text, font=f)
+        if (bb[2] - bb[0]) <= max_w and (bb[3] - bb[1]) <= max_h:
+            return f
+    return tidbyt.font(sizes[-1])
+
+
+def _centered(d, text, f, y, h, fill):
+    bb = d.textbbox((0, 0), text, font=f)
+    x = (tidbyt.W - (bb[2] - bb[0])) // 2 - bb[0]
+    d.text((x, y + (h - (bb[3] - bb[1])) // 2 - bb[1]), text, font=f, fill=fill)
+
+
 def render(title, mmdd, accent=GREEN):
     days, target = _days_until(mmdd)
     img = Image.new("RGB", (tidbyt.W, tidbyt.H), (0, 0, 0))
     d = ImageDraw.Draw(img)
     d.text((1, 0), title, font=tidbyt.font(7), fill=accent)
 
-    big = "TODAY" if days == 0 else str(days)
-    has_sub = days != 0
-    # Vertical band for the big number: below the title, above the sub line when
-    # there is one. Keeps the number from overlapping the date text at the bottom.
-    band_top = 9
-    band_bottom = 23 if has_sub else 31
-    band_h = band_bottom - band_top + 1
+    if days == 0:
+        _centered(d, "TODAY!", _fit(d, "TODAY!", tidbyt.W - 2, 22,
+                                    [20, 18, 16, 14, 13, 12]), 9, 22, WHITE)
+        return img, days, target
 
-    # Largest font that fits BOTH the width and the band height.
-    f = tidbyt.font(12)
-    for size in (22, 20, 18, 16, 14, 12, 11, 10):
-        cand = tidbyt.font(size)
-        bb = d.textbbox((0, 0), big, font=cand)
-        if (bb[2] - bb[0]) <= tidbyt.W - 2 and (bb[3] - bb[1]) <= band_h:
-            f = cand
-            break
+    # Big bold number on the left; "DAYS" + date stacked bright on the right.
+    big = str(days)
+    nf = _fit(d, big, 30, 24, [26, 24, 22, 20, 18, 16, 14, 13])
+    nbb = d.textbbox((0, 0), big, font=nf)
+    nx, nband_top, nband_h = 2, 8, 24
+    ny = nband_top + (nband_h - (nbb[3] - nbb[1])) // 2 - nbb[1]
+    d.text((nx, ny), big, font=nf, fill=WHITE)
 
-    bb = d.textbbox((0, 0), big, font=f)
-    x = (tidbyt.W - (bb[2] - bb[0])) // 2 - bb[0]
-    y = band_top + (band_h - (bb[3] - bb[1])) // 2 - bb[1]
-    d.text((x, y), big, font=f, fill=WHITE)
-
-    if has_sub:
-        sub = f"days  {target.day} {target.strftime('%b')}"
-        sf = tidbyt.font(6)
-        d.text(((tidbyt.W - d.textlength(sub, font=sf)) // 2, 26), sub, font=sf, fill=DIM)
+    rx = nx + (nbb[2] - nbb[0]) + 5
+    rw = tidbyt.W - rx - 1
+    lab = "DAY" if days == 1 else "DAYS"
+    lf = _fit(d, lab, rw, 13, [13, 12, 11, 10, 9, 8])
+    d.text((rx, 9), lab, font=lf, fill=WHITE)
+    datestr = f"{target.day} {target.strftime('%b').upper()}"
+    df = _fit(d, datestr, rw, 10, [10, 9, 8, 7, 6])
+    d.text((rx, 22), datestr, font=df, fill=accent)
     return img, days, target
 
 
