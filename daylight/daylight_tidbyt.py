@@ -28,6 +28,21 @@ from lib import tidbyt  # noqa: E402
 
 INSTALLATION_ID = "daylight"   # adopts the existing NAS slot of the same name
 
+# Both houses are US Pacific. The runner is UTC, so date.today() there rolls to
+# "tomorrow" during the local evening (16:00-24:00 PT = 00:00-08:00 UTC) -- which
+# near a solstice flips the gain/lose sign a day early. Use the houses' local date.
+try:
+    from zoneinfo import ZoneInfo
+    _PACIFIC = ZoneInfo("America/Los_Angeles")
+except Exception:
+    _PACIFIC = None
+
+
+def _local_today():
+    if _PACIFIC is not None:
+        return dt.datetime.now(_PACIFIC).date()
+    return dt.date.today()
+
 GAIN  = (0, 200, 120)
 LOSE  = (240, 70, 70)
 WHITE = (236, 240, 245)
@@ -86,7 +101,7 @@ def _row(d, y, label, value, color):
 
 
 def build(label, lat, lon, today=None):
-    today = today or dt.date.today()
+    today = today or _local_today()
     yday = today - dt.timedelta(days=1)
     tlen = day_length_seconds(lat, today)
     delta = tlen - day_length_seconds(lat, yday)
@@ -119,7 +134,7 @@ def run_once(log=print):
         return img
     # Log each house's figures for the Actions console.
     for _dev, _env, label, lat, lon in tidbyt.DEVICES:
-        today = dt.date.today()
+        today = _local_today()
         tlen = day_length_seconds(lat, today)
         delta = tlen - day_length_seconds(lat, today - dt.timedelta(days=1))
         short, long = _year_extremes(lat, today.year)
