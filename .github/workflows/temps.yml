@@ -1,6 +1,7 @@
 name: temps
 
-# IW temps -> both Tidbyts via the Tailscale->HA bridge (HA is Tailscale-only).
+# Manson / IW / Dublin outdoor temps -> both Tidbyts. Open-Meteo only: no HA,
+# no tailnet (so it survives HA/NAS outages).
 on:
   workflow_dispatch: {}
 
@@ -20,15 +21,9 @@ jobs:
           cache: pip
       - name: System fonts (DejaVu)
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends fonts-dejavu-core
-      - name: Connect to tailnet
-        uses: tailscale/github-action@v3
-        with:
-          authkey: ${{ secrets.TS_AUTHKEY }}
       - run: pip install -r requirements.txt
       - name: Render and push
         env:
-          HA_URL: ${{ secrets.HA_URL }}
-          HA_TOKEN: ${{ secrets.HA_TOKEN }}
           TIDBYT_TOKEN_IW: ${{ secrets.TIDBYT_TOKEN_IW }}
           TIDBYT_TOKEN_MANSON: ${{ secrets.TIDBYT_TOKEN_MANSON }}
         run: python temps/temps_tidbyt.py

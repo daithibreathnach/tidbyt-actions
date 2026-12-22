@@ -1,60 +1,82 @@
 #!/usr/bin/env python3
 """
-IW indoor temperatures Tidbyt display (3 thermostat zones) via the HA bridge.
-Replaces the NAS 'temps3' slot. Shows Master / Family / Guest zone temps in C.
+Outdoor temperatures Tidbyt display -- Manson, Indian Wells, Dublin (slot temps3).
+
+Current outdoor temp for the three places, in Celsius, from Open-Meteo (free, no
+API key). No Home Assistant / tailnet dependency, so it keeps working when the IW
+HA bridge or the NAS is down -- unlike the old HA-bridged indoor-zones version.
+One request fetches all three locations.
+
+Run locally with SAVE_PREVIEW=1 to drop a preview.png.
 """
 import os
 import sys
+import json
+import urllib.request
 from PIL import Image, ImageDraw
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from lib import tidbyt  # noqa: E402
 
 INSTALLATION_ID = "temps3"
-ZONES = [
-    ("MBR", "sensor.iw_bedroom_master_bedroom_temperature"),
-    ("FAM", "sensor.iw_family_room_family_room_thermostat_temperature"),
-    ("GST", "sensor.iw_guest_hallway_guest_hallway_thermostat_temperature"),
+
+# (label, lat, lon) -- town-level public coords. Order = display order.
+CITIES = [
+    ("MAN", 47.89, -120.16),      # Manson, WA
+    ("IW",  33.72, -116.34),      # Indian Wells, CA
+    ("DUB", 53.3498, -6.2603),    # Dublin, Ireland
 ]
-GREEN = (80, 200, 110)
+
 WHITE = (236, 240, 245)
-DIM = (120, 130, 145)
+DIM   = (120, 130, 145)
 
 
-def comfort_color(c):
+def temp_color(c):
     if c is None:
         return DIM
-    if c < 18:
-        return (90, 160, 240)
-    if c > 24:
-        return (240, 140, 40)
-    return GREEN
+    if c < 8:
+        return (90, 160, 240)     # cold -> blue
+    if c > 22:
+        return (240, 140, 40)     # warm -> orange
+    return (80, 200, 110)         # mild -> green
+
+
+def fetch_temps():
+    """Current temperature_2m (C) for every city, in CITIES order; None on gaps."""
+    lats = ",".join(str(c[1]) for c in CITIES)
+    lons = ",".join(str(c[2]) for c in CITIES)
+    url = (f"https://api.open-meteo.com/v1/forecast?latitude={lats}&longitude={lons}"
+           f"&current=temperature_2m&temperature_unit=celsius")
+    req = urllib.request.Request(url, headers={"User-Agent": "tidbyt-actions"})
+    with urllib.request.urlopen(req, timeout=15) as r:
+        data = json.load(r)
+    if isinstance(data, dict):      # single-location response is a dict, not a list
+        data = [data]
+    return [d.get("current", {}).get("temperature_2m") for d in data]
 
 
 def render(rows):
     img = Image.new("RGB", (tidbyt.W, tidbyt.H), (0, 0, 0))
     d = ImageDraw.Draw(img)
-    for i, (label, f) in enumerate(rows):
+    for i, (label, c) in enumerate(rows):
         y = i * 11
         d.text((1, y), label, font=tidbyt.font(9), fill=DIM)
-        txt = "--" if f is None else f"{round(f)}\u00b0"
+        txt = "--" if c is None else f"{round(c)}\u00b0"
         tf = tidbyt.font(10)
-        d.text((tidbyt.W - d.textlength(txt, font=tf) - 1, y - 1), txt, font=tf, fill=comfort_color(f))
+        d.text((tidbyt.W - d.textlength(txt, font=tf) - 1, y - 1), txt,
+               font=tf, fill=temp_color(c))
     return img
 
 
 def run_once(log=print):
-    if not tidbyt.ha_configured():
-        log("  HA_URL/HA_TOKEN not set - skipping push")
-        return 1
     try:
-        rows = []
-        for label, ent in ZONES:
-            rows.append((label, tidbyt.ha_float(ent)))  # HA already stores C
+        temps = fetch_temps()
     except Exception as e:
-        log(f"  IW HA unreachable ({e}) - skipping push")
+        log(f"  Open-Meteo unreachable ({e}) - skipping push")
         return 1
-    log("temps: " + ", ".join(f"{l} {('--' if f is None else round(f))}" for l, f in rows))
+    rows = [(CITIES[i][0], temps[i] if i < len(temps) else None)
+            for i in range(len(CITIES))]
+    log("temps: " + ", ".join(f"{l} {('--' if c is None else round(c))}" for l, c in rows))
     img = render(rows)
     if os.environ.get("SAVE_PREVIEW"):
         img.save("preview.png")
