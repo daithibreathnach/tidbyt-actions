@@ -1,0 +1,135 @@
+#!/usr/bin/env python3
+"""
+Daylight gain/loss Tidbyt display -- NAS-free (GitHub Actions) edition.
+
+Rebuilds the old NAS `daylight` API push app. Shows, per house:
+  header  : change in day length vs yesterday, e.g. "-0m 05s" (red, down arrow =
+            losing) or "+1m 23s" (green, up arrow = gaining)
+  TODAY   : today's daylight duration (H:MM:SS)
+  SHORT   : the year's shortest day length (winter solstice)
+  LONG    : the year's longest day length (summer solstice)
+
+Day LENGTH depends only on latitude + date (longitude just shifts the clock time
+of sunrise/sunset, not the duration), so this needs no sunrise/sunset API -- it's
+the standard sunrise equation with the -0.833 deg horizon (refraction + sun
+radius). Location-aware via tidbyt.push_each, so each house shows its own figures.
+
+Run locally with SAVE_PREVIEW=1 to drop a preview.png.
+"""
+
+import os
+import sys
+import math
+import datetime as dt
+from PIL import Image, ImageDraw
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from lib import tidbyt  # noqa: E402
+
+INSTALLATION_ID = "daylight"   # adopts the existing NAS slot of the same name
+
+GAIN  = (0, 200, 120)
+LOSE  = (240, 70, 70)
+WHITE = (236, 240, 245)
+BLUE  = (95, 155, 255)
+AMBER = (242, 178, 60)
+DIM   = (120, 130, 145)
+
+
+def _declination(n):
+    """Solar declination (radians) for day-of-year n -- accurate to ~0.2 deg."""
+    a = math.radians(0.98565 * (n + 10) + 1.914 * math.sin(math.radians(0.98565 * (n - 2))))
+    return -math.asin(0.39779 * math.cos(a))
+
+
+def day_length_seconds(lat_deg, date):
+    """Seconds of daylight at latitude `lat_deg` on `date` (sunrise equation)."""
+    decl = _declination(date.timetuple().tm_yday)
+    lat = math.radians(lat_deg)
+    cos_h = ((math.sin(math.radians(-0.833)) - math.sin(lat) * math.sin(decl))
+             / (math.cos(lat) * math.cos(decl)))
+    cos_h = max(-1.0, min(1.0, cos_h))          # clamp: polar day / night
+    h = math.degrees(math.acos(cos_h))          # half-day arc, degrees
+    return 2.0 * h / 15.0 * 3600.0
+
+
+def _year_extremes(lat_deg, year):
+    """(shortest, longest) day length in seconds across the whole year."""
+    d = dt.date(year, 1, 1)
+    lo = hi = day_length_seconds(lat_deg, d)
+    while True:
+        d += dt.timedelta(days=1)
+        if d.year != year:
+            break
+        s = day_length_seconds(lat_deg, d)
+        lo, hi = min(lo, s), max(hi, s)
+    return lo, hi
+
+
+def _hms(secs):
+    secs = int(round(secs))
+    return f"{secs // 3600}:{secs % 3600 // 60:02d}:{secs % 60:02d}"
+
+
+def _delta_text(secs):
+    secs = int(round(secs))
+    sign = "+" if secs >= 0 else "-"
+    a = abs(secs)
+    return f"{sign}{a // 60}m {a % 60:02d}s"
+
+
+def _row(d, y, label, value, color):
+    d.text((1, y), label, font=tidbyt.font(7), fill=color)
+    f = tidbyt.font(7)
+    w = d.textlength(value, font=f)
+    d.text((tidbyt.W - 1 - w, y), value, font=f, fill=WHITE)
+
+
+def build(label, lat, lon, today=None):
+    today = today or dt.date.today()
+    yday = today - dt.timedelta(days=1)
+    tlen = day_length_seconds(lat, today)
+    delta = tlen - day_length_seconds(lat, yday)
+    short, long = _year_extremes(lat, today.year)
+
+    img = Image.new("RGB", (tidbyt.W, tidbyt.H), (0, 0, 0))
+    d = ImageDraw.Draw(img)
+
+    # Header: direction arrow + change vs yesterday.
+    up = delta >= 0
+    col = GAIN if up else LOSE
+    if up:
+        d.polygon([(2, 6), (8, 6), (5, 1)], fill=col)      # up triangle
+    else:
+        d.polygon([(2, 1), (8, 1), (5, 6)], fill=col)      # down triangle
+    txt = _delta_text(delta)
+    f = tidbyt.font(7)
+    w = d.textlength(txt, font=f)
+    d.text((tidbyt.W - 1 - w, 0), txt, font=f, fill=col)
+
+    _row(d, 8,  "TODAY", _hms(tlen),  WHITE)
+    _row(d, 16, "SHORT", _hms(short), BLUE)
+    _row(d, 24, "LONG",  _hms(long),  AMBER)
+    return img
+
+
+def run_once(log=print):
+    def _build(label, lat, lon):
+        img = build(label, lat, lon)
+        return img
+    # Log each house's figures for the Actions console.
+    for _dev, _env, label, lat, lon in tidbyt.DEVICES:
+        today = dt.date.today()
+        tlen = day_length_seconds(lat, today)
+        delta = tlen - day_length_seconds(lat, today - dt.timedelta(days=1))
+        short, long = _year_extremes(lat, today.year)
+        log(f"{label}: today {_hms(tlen)}  {_delta_text(delta)}  "
+            f"short {_hms(short)}  long {_hms(long)}")
+    if os.environ.get("SAVE_PREVIEW"):
+        d0 = tidbyt.DEVICES[0]
+        build(d0[2], d0[3], d0[4]).save("preview.png")
+    return tidbyt.push_each(_build, INSTALLATION_ID, log=log)
+
+
+if __name__ == "__main__":
+    sys.exit(run_once())
