@@ -15,10 +15,24 @@ GREEN = (0, 170, 120)
 WHITE = (236, 240, 245)
 DIM = (120, 130, 145)
 
+# Houses are US Pacific; the runner is UTC, so date.today() there rolls to
+# "tomorrow" during the local evening and the countdown would drop a day early.
+try:
+    from zoneinfo import ZoneInfo
+    _PACIFIC = ZoneInfo("America/Los_Angeles")
+except Exception:
+    _PACIFIC = None
+
+
+def _today():
+    if _PACIFIC is not None:
+        return datetime.datetime.now(_PACIFIC).date()
+    return datetime.date.today()
+
 
 def _days_until(mmdd):
     m, d = (int(x) for x in mmdd.replace("/", "-").split("-"))
-    today = datetime.date.today()
+    today = _today()
     target = datetime.date(today.year, m, d)
     if target < today:
         target = datetime.date(today.year + 1, m, d)
@@ -30,13 +44,33 @@ def render(title, mmdd):
     img = Image.new("RGB", (tidbyt.W, tidbyt.H), (0, 0, 0))
     d = ImageDraw.Draw(img)
     d.text((1, 0), title, font=tidbyt.font(7), fill=GREEN)
+
     big = "TODAY" if days == 0 else str(days)
-    f = tidbyt.fit_font(d, big, tidbyt.W - 2, [20, 18, 16, 14, 12])
-    d.text(((tidbyt.W - d.textlength(big, font=f)) // 2, 8), big, font=f, fill=WHITE)
-    if days != 0:
+    has_sub = days != 0
+    # Vertical band for the big number: below the title, above the sub line when
+    # there is one. Keeps the number from overlapping the date text at the bottom.
+    band_top = 9
+    band_bottom = 23 if has_sub else 31
+    band_h = band_bottom - band_top + 1
+
+    # Largest font that fits BOTH the width and the band height.
+    f = tidbyt.font(12)
+    for size in (22, 20, 18, 16, 14, 12, 11, 10):
+        cand = tidbyt.font(size)
+        bb = d.textbbox((0, 0), big, font=cand)
+        if (bb[2] - bb[0]) <= tidbyt.W - 2 and (bb[3] - bb[1]) <= band_h:
+            f = cand
+            break
+
+    bb = d.textbbox((0, 0), big, font=f)
+    x = (tidbyt.W - (bb[2] - bb[0])) // 2 - bb[0]
+    y = band_top + (band_h - (bb[3] - bb[1])) // 2 - bb[1]
+    d.text((x, y), big, font=f, fill=WHITE)
+
+    if has_sub:
         sub = f"days  {target.day} {target.strftime('%b')}"
         sf = tidbyt.font(6)
-        d.text(((tidbyt.W - d.textlength(sub, font=sf)) // 2, 25), sub, font=sf, fill=DIM)
+        d.text(((tidbyt.W - d.textlength(sub, font=sf)) // 2, 26), sub, font=sf, fill=DIM)
     return img, days, target
 
 
