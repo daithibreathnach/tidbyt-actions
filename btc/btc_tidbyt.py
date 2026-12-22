@@ -108,7 +108,7 @@ def demo_state():
             "ETH": {"price": 2634, "change": 1.4}}
 
 
-def push(img, background=False):
+def push(img, background=True):
     buf = BytesIO()
     img.save(buf, format="WebP", lossless=True)
     image_b64 = base64.b64encode(buf.getvalue()).decode()

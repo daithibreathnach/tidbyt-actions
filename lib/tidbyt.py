@@ -119,19 +119,24 @@ def _push_all(image_b64, installation_id, background, log):
     return 1 if failed else 0
 
 
-def push(img, installation_id, *, background=False, log=print):
-    """Push one still `img` to every configured device. Returns 0/1 exit code."""
+def push(img, installation_id, *, background=True, log=print):
+    """Push one still `img` to every configured device. Returns 0/1 exit code.
+
+    background=True updates the app's slot silently; the Tidbyt keeps its own
+    rotation. background=False forces the app to the foreground immediately --
+    don't batch-push many apps with that or the display flips through them fast.
+    """
     if os.environ.get("SAVE_PREVIEW"):
         img.save("preview.png")
     return _push_all(_encode([img], 0), installation_id, background, log)
 
 
-def push_frames(frames, installation_id, *, frame_ms=120, background=False, log=print):
+def push_frames(frames, installation_id, *, frame_ms=120, background=True, log=print):
     """Push an animated WebP (looping, `frame_ms` each) to every device. 0/1 exit code."""
     return _push_all(_encode(frames, frame_ms), installation_id, background, log)
 
 
-def push_each(build, installation_id, *, frame_ms=120, background=False, log=print):
+def push_each(build, installation_id, *, frame_ms=120, background=True, log=print):
     """
     Location-aware push: for each configured device call build(label, lat, lon),
     which returns a still PIL image or a list of frames, and push THAT to only

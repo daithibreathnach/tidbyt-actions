@@ -277,7 +277,7 @@ def push(img, device_id, api_key):
     payload = json.dumps({
         "image": base64.b64encode(buf.getvalue()).decode(),
         "installationID": INSTALLATION_ID,
-        "background": False,
+        "background": True,
     }).encode()
     req = urllib.request.Request(
         f"https://api.tidbyt.com/v0/devices/{device_id}/push",
