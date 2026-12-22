@@ -77,6 +77,12 @@ def run_once(log=print):
     log(f"lake: {elev:.2f} m ({frac * 100:.0f}% of range, {below:.1f} m below full)")
     if os.environ.get("SAVE_PREVIEW"):
         img.save("preview.png")
+    # PIN_FOREGROUND=<device label> jumps the card to the front of that device's
+    # rotation now (background=False), to verify it's installed. Normal runs push
+    # to both devices into the background rotation.
+    pin = os.environ.get("PIN_FOREGROUND")
+    if pin:
+        return tidbyt.push(img, INSTALLATION_ID, background=False, only=pin, log=log)
     return tidbyt.push(img, INSTALLATION_ID, log=log)
 
 

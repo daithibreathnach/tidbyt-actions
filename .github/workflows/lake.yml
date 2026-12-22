@@ -2,7 +2,12 @@ name: lake
 
 # Lake Chelan level (USGS) -> Manson Tidbyt only. No key/HA/tailnet.
 on:
-  workflow_dispatch: {}
+  workflow_dispatch:
+    inputs:
+      pin:
+        description: "Device label to pin to foreground now (e.g. 'Indian Wells'); blank = normal background push to both"
+        required: false
+        default: ""
 
 concurrency:
   group: lake
@@ -25,4 +30,5 @@ jobs:
         env:
           TIDBYT_TOKEN_IW: ${{ secrets.TIDBYT_TOKEN_IW }}
           TIDBYT_TOKEN_MANSON: ${{ secrets.TIDBYT_TOKEN_MANSON }}
+          PIN_FOREGROUND: ${{ inputs.pin }}
         run: python lake/lake_tidbyt.py
