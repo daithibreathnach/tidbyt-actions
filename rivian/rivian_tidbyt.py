@@ -21,23 +21,14 @@ from lib import tidbyt  # noqa: E402
 INSTALLATION_ID = "rivianr1s"
 PLATE = "SAOIRSE"
 
-# Candidate HA entities for state-of-charge (%). First one that returns a number
-# in 0..100 wins. Pin to the real entity once confirmed from the run log.
+# HA entities, confirmed via ha-find on the live IW HA (Rivian integration).
 SOC_ENTITIES = [
-    "sensor.saoirse_battery",
-    "sensor.saoirse_battery_level",
-    "sensor.saoirse_state_of_charge",
-    "sensor.saoirse_soc",
-    "sensor.saoirse_charge",
-    "sensor.rivian_r1s_battery",
+    "sensor.saoirse_battery_state_of_charge",   # % -- the real SoC
 ]
-# Candidate temperature entities (shown bottom-right); omitted if none match.
+# Cabin temperature (deg C), shown bottom-right; omitted if it ever goes missing.
 TEMP_ENTITIES = [
     "sensor.saoirse_cabin_temperature",
-    "sensor.saoirse_interior_temperature",
-    "sensor.saoirse_temperature",
-    "sensor.saoirse_exterior_temperature",
-    "sensor.saoirse_outside_temperature",
+    "sensor.saoirse_driver_temperature",
 ]
 
 RED    = (235, 60, 60)
