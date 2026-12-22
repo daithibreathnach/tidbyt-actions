@@ -21,6 +21,9 @@ from datetime import datetime
 from pathlib import Path
 from PIL import Image, ImageDraw, ImageFont
 
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from lib import web  # noqa: E402
+
 # (device_id, token_env, label) -- device_id is not secret; the push token is
 # read from the named env var. A device with no token set is skipped.
 DEVICES = [
@@ -68,7 +71,7 @@ def get_quote(ticker):
     url = ("https://query1.finance.yahoo.com/v8/finance/chart/%s"
            "?interval=1d&range=1d" % ticker)
     req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
-    with urllib.request.urlopen(req, timeout=15) as r:
+    with web.urlopen(req, timeout=15) as r:
         d = json.loads(r.read().decode())
     m = d["chart"]["result"][0]["meta"]
     price = m.get("regularMarketPrice")
@@ -135,7 +138,7 @@ def push(img, background=True):
                 data=payload, method="POST",
                 headers={"Authorization": "Bearer %s" % api_key,
                          "Content-Type": "application/json"})
-            with urllib.request.urlopen(req, timeout=15) as r:
+            with web.urlopen(req, timeout=15) as r:
                 results.append((label, r.status, None))
         except Exception as e:
             results.append((label, None, str(e)))

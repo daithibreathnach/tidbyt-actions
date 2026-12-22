@@ -17,7 +17,7 @@ import urllib.request
 from PIL import Image, ImageDraw
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from lib import tidbyt  # noqa: E402
+from lib import tidbyt, web  # noqa: E402
 
 INSTALLATION_ID = "spacex"
 # SpaceX = launch-service-provider id 121
@@ -34,7 +34,7 @@ DIM = (120, 130, 145)
 
 def fetch_next():
     req = urllib.request.Request(URL, headers={"User-Agent": "tidbyt-actions"})
-    with urllib.request.urlopen(req, timeout=25) as r:
+    with web.urlopen(req, timeout=25) as r:
         results = json.load(r)["results"]
     now = datetime.datetime.now(datetime.timezone.utc)
     for L in results:

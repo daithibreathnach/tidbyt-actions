@@ -29,6 +29,9 @@ from datetime import datetime
 from pathlib import Path
 from PIL import Image, ImageDraw, ImageFont
 
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from lib import web  # noqa: E402
+
 # (device_id, token_env, label) -- device_id is not secret; token from env.
 DEVICES = [
     ("motherly-merciful-ultimate-fulmar-362", "TIDBYT_TOKEN_IW", "Indian Wells"),
@@ -194,7 +197,7 @@ def push(img, background=True):
                 data=payload, method="POST",
                 headers={"Authorization": f"Bearer {api_key}",
                          "Content-Type": "application/json"})
-            with urllib.request.urlopen(req, timeout=15) as r:
+            with web.urlopen(req, timeout=15) as r:
                 results.append((label, r.status, None))
         except Exception as e:
             results.append((label, None, str(e)))

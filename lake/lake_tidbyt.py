@@ -13,7 +13,7 @@ import urllib.request
 from PIL import Image, ImageDraw
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from lib import tidbyt  # noqa: E402
+from lib import tidbyt, web  # noqa: E402
 
 INSTALLATION_ID = "lake"
 SITE = "12452000"
@@ -32,7 +32,7 @@ def fetch_elev():
     url = (f"https://waterservices.usgs.gov/nwis/iv/?format=json&sites={SITE}"
            f"&parameterCd=00062")
     req = urllib.request.Request(url, headers={"User-Agent": "tidbyt-actions"})
-    with urllib.request.urlopen(req, timeout=20) as r:
+    with web.urlopen(req, timeout=20) as r:
         data = json.load(r)
     vals = data["value"]["timeSeries"][0]["values"][0]["value"]
     return float(vals[-1]["value"])

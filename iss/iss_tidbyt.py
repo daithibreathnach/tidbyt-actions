@@ -33,6 +33,9 @@ from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 from pathlib import Path
 from PIL import Image, ImageDraw, ImageFont
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from lib import web  # noqa: E402
 from skyfield.api import Loader, wgs84, EarthSatellite
 
 # -- Sites -------------------------------------------------------------------
@@ -122,7 +125,7 @@ def get_tle(log):
         except Exception:
             pass
     req = urllib.request.Request(TLE_URL, headers=UA)
-    with urllib.request.urlopen(req, timeout=25) as r:
+    with web.urlopen(req, timeout=25) as r:
         lines = [ln.strip() for ln in r.read().decode().splitlines() if ln.strip()]
     if len(lines) < 3 or not lines[1].startswith("1 "):
         raise RuntimeError(f"unexpected TLE payload: {lines[:2]}")
@@ -284,7 +287,7 @@ def push(img, device_id, api_key):
         data=payload, method="POST",
         headers={"Authorization": f"Bearer {api_key}",
                  "Content-Type": "application/json"})
-    with urllib.request.urlopen(req, timeout=15) as r:
+    with web.urlopen(req, timeout=15) as r:
         return r.status
 
 

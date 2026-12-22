@@ -22,7 +22,7 @@ import urllib.request
 from PIL import Image, ImageDraw
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from lib import tidbyt  # noqa: E402
+from lib import tidbyt, web  # noqa: E402
 
 # Place names carry non-Latin characters; don't let a Windows console encoding
 # kill the run (the Actions runner is already UTF-8).
@@ -69,7 +69,7 @@ def nearest_recent(lat, lon):
            f"&maxradiuskm={RADIUS_KM}&minmagnitude={MIN_MAG}"
            f"&starttime={start}&orderby=time&limit=1")
     req = urllib.request.Request(url, headers=UA)
-    with urllib.request.urlopen(req, timeout=20) as r:
+    with web.urlopen(req, timeout=20) as r:
         feats = json.load(r).get("features", [])
     if not feats:
         return None

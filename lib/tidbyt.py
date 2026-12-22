@@ -16,6 +16,7 @@ import os
 import json
 import base64
 import urllib.request
+from lib import web
 from io import BytesIO
 from PIL import ImageFont
 
@@ -96,7 +97,7 @@ def _post(device_id, api_key, image_b64, installation_id, background):
         f"https://api.tidbyt.com/v0/devices/{device_id}/push",
         data=payload, method="POST",
         headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"})
-    with urllib.request.urlopen(req, timeout=15) as r:
+    with web.urlopen(req, timeout=15) as r:
         return r.status
 
 

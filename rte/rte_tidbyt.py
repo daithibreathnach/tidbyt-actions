@@ -19,7 +19,7 @@ import xml.etree.ElementTree as ET
 from PIL import Image, ImageDraw
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from lib import tidbyt  # noqa: E402
+from lib import tidbyt, web  # noqa: E402
 
 FEED = "https://www.rte.ie/feeds/rss/?index=/news/"
 INSTALLATION_ID = "rtenews"
@@ -40,7 +40,7 @@ HOLD_BOT = 12              # frames held at the bottom (~1.4s)
 
 def top_story():
     req = urllib.request.Request(FEED, headers=UA)
-    with urllib.request.urlopen(req, timeout=20) as r:
+    with web.urlopen(req, timeout=20) as r:
         root = ET.fromstring(r.read())
     item = root.find("channel").find("item")
     if item is None:

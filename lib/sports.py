@@ -11,6 +11,7 @@ rugby). Layout matches the original NAS 'rugby' slot:
 import datetime
 import json
 import urllib.request
+from lib import web
 
 from PIL import Image, ImageDraw
 
@@ -26,7 +27,7 @@ RESCOL = {"W": GREEN, "L": RED, "D": AMBER}
 
 def get(url):
     req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
-    with urllib.request.urlopen(req, timeout=25) as r:
+    with web.urlopen(req, timeout=25) as r:
         return json.load(r)
 
 

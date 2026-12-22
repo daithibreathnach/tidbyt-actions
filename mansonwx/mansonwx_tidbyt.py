@@ -14,7 +14,7 @@ import urllib.request
 from PIL import Image, ImageDraw
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from lib import tidbyt  # noqa: E402
+from lib import tidbyt, web  # noqa: E402
 
 INSTALLATION_ID = "mansonwx"
 LAT, LON = 47.89, -120.16   # Manson, WA (town-level public coords)
@@ -44,7 +44,7 @@ def fetch():
            "&daily=temperature_2m_max,temperature_2m_min"
            "&temperature_unit=celsius&timezone=America%2FLos_Angeles&forecast_days=1")
     req = urllib.request.Request(url, headers={"User-Agent": "tidbyt-actions"})
-    with urllib.request.urlopen(req, timeout=15) as r:
+    with web.urlopen(req, timeout=15) as r:
         d = json.load(r)
     cur = d.get("current", {})
     daily = d.get("daily", {})

@@ -20,6 +20,9 @@ from datetime import datetime
 from pathlib import Path
 from PIL import Image, ImageDraw, ImageFont
 
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from lib import web  # noqa: E402
+
 # (device_id, token_env, label) -- device_id is not secret; the push token is
 # read from the named env var. A device with no token set is skipped.
 DEVICES = [
@@ -66,7 +69,7 @@ def fit_font(draw, text, max_w, sizes):
 
 
 def _get_json(url):
-    with urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=15) as r:
+    with web.urlopen(urllib.request.Request(url, headers=UA), timeout=15) as r:
         return json.loads(r.read().decode())
 
 
@@ -126,7 +129,7 @@ def push(img, background=True):
                 data=payload, method="POST",
                 headers={"Authorization": f"Bearer {api_key}",
                          "Content-Type": "application/json"})
-            with urllib.request.urlopen(req, timeout=15) as r:
+            with web.urlopen(req, timeout=15) as r:
                 results.append((label, r.status, None))
         except Exception as e:
             results.append((label, None, str(e)))

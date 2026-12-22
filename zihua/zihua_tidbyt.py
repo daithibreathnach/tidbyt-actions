@@ -12,7 +12,7 @@ import urllib.request
 from PIL import Image, ImageDraw
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from lib import tidbyt  # noqa: E402
+from lib import tidbyt, web  # noqa: E402
 
 INSTALLATION_ID = "zihua"
 LAT, LON = 17.64, -101.55  # Zihuatanejo, Guerrero
@@ -28,7 +28,7 @@ DIM = (120, 130, 145)
 
 def fetch():
     req = urllib.request.Request(URL, headers={"User-Agent": "tidbyt-actions"})
-    with urllib.request.urlopen(req, timeout=20) as r:
+    with web.urlopen(req, timeout=20) as r:
         d = json.load(r)["daily"]
     return list(zip(d["time"], d["temperature_2m_max"]))
 

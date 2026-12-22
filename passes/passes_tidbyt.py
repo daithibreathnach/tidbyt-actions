@@ -13,7 +13,7 @@ import urllib.request
 from PIL import Image, ImageDraw
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from lib import tidbyt  # noqa: E402
+from lib import tidbyt, web  # noqa: E402
 
 INSTALLATION_ID = "passes"
 
@@ -41,7 +41,7 @@ def _closed(attrs):
 def fetch_status():
     """Map each configured pass label -> is_closed (True/False), None if missing."""
     req = urllib.request.Request(URL, headers={"User-Agent": "tidbyt-actions"})
-    with urllib.request.urlopen(req, timeout=20) as r:
+    with web.urlopen(req, timeout=20) as r:
         feats = json.load(r).get("features", [])
     out = {}
     for label, match in PASSES:

@@ -16,7 +16,7 @@ import urllib.request
 from PIL import Image, ImageDraw
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from lib import tidbyt  # noqa: E402
+from lib import tidbyt, web  # noqa: E402
 
 INSTALLATION_ID = "temps3"
 
@@ -48,7 +48,7 @@ def fetch_temps():
     url = (f"https://api.open-meteo.com/v1/forecast?latitude={lats}&longitude={lons}"
            f"&current=temperature_2m&temperature_unit=celsius")
     req = urllib.request.Request(url, headers={"User-Agent": "tidbyt-actions"})
-    with urllib.request.urlopen(req, timeout=15) as r:
+    with web.urlopen(req, timeout=15) as r:
         data = json.load(r)
     if isinstance(data, dict):      # single-location response is a dict, not a list
         data = [data]

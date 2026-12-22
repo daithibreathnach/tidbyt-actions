@@ -30,6 +30,9 @@ from datetime import datetime
 from pathlib import Path
 from PIL import Image, ImageDraw, ImageFont
 
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from lib import web  # noqa: E402
+
 # ── Config ────────────────────────────────────────────────────
 # device_id and geo are NOT secret and stay in source. The per-device push
 # token is read from the named environment variable (a GitHub Secret).
@@ -101,7 +104,7 @@ def fetch_nearest(lat, lon):
     """Nearest airborne aircraft within RADIUS_NM, or None."""
     url = API.format(lat=lat, lon=lon, nm=RADIUS_NM)
     req = urllib.request.Request(url, headers=UA)
-    with urllib.request.urlopen(req, timeout=20) as r:
+    with web.urlopen(req, timeout=20) as r:
         data = json.loads(r.read().decode())
 
     airborne = []
@@ -183,7 +186,7 @@ def push(img, device_id, api_key):
         data=payload, method="POST",
         headers={"Authorization": f"Bearer {api_key}",
                  "Content-Type": "application/json"})
-    with urllib.request.urlopen(req, timeout=15) as r:
+    with web.urlopen(req, timeout=15) as r:
         return r.status
 
 
