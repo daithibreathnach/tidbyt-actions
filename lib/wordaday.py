@@ -2,10 +2,11 @@
 """
 Shared "word of the day" renderer (irishword, spanishword).
 
-Each app passes a bundled list of (word, english) pairs; this picks one per day
-deterministically from the date, so every device shows the same word and it
-changes once a day. No dictionary API / key -- fully offline and NAS-free.
-Expand a list any time; the rotation just gets longer before it repeats.
+Each app passes a bundled list of (word, english) pairs; this picks one per
+8-hour slot deterministically from the date+time (SLOTS_PER_DAY per day), so
+every device shows the same word and it changes 3 times a day. No dictionary
+API / key -- fully offline and NAS-free. Expand a list any time; the rotation
+just gets longer before it repeats.
 """
 import datetime
 import os
@@ -23,17 +24,21 @@ except Exception:
 WHITE = (236, 240, 245)
 DIM = (120, 130, 145)
 
+SLOTS_PER_DAY = 3           # a new word every 8 hours (Pacific)
+_SLOT_HOURS = 24 // SLOTS_PER_DAY
 
-def _today():
+
+def _now():
     if _PACIFIC is not None:
-        return datetime.datetime.now(_PACIFIC).date()
-    return datetime.date.today()
+        return datetime.datetime.now(_PACIFIC)
+    return datetime.datetime.now()
 
 
-def pick(words, date=None):
-    """Deterministic word for the day: cycles through `words` by date."""
-    date = date or _today()
-    return words[date.toordinal() % len(words)]
+def pick(words, now=None):
+    """Deterministic word for the current 8-hour slot: SLOTS_PER_DAY per day."""
+    now = now or _now()
+    slot = now.toordinal() * SLOTS_PER_DAY + now.hour // _SLOT_HOURS
+    return words[slot % len(words)]
 
 
 def _fit_h(d, text, max_w, max_h, sizes):
