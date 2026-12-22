@@ -100,9 +100,13 @@ def _post(device_id, api_key, image_b64, installation_id, background):
         return r.status
 
 
-def _push_all(image_b64, installation_id, background, log):
+def _push_all(image_b64, installation_id, background, log, only=None):
+    if isinstance(only, str):
+        only = {only}
     configured = failed = 0
     for device_id, token_env, label, *_ in DEVICES:
+        if only and label not in only and token_env not in only:
+            continue  # device-filtered push (e.g. a Manson-only app)
         api_key = os.environ.get(token_env)
         if not api_key:
             log(f"  {label}: no {token_env} set - skipping")
@@ -119,16 +123,18 @@ def _push_all(image_b64, installation_id, background, log):
     return 1 if failed else 0
 
 
-def push(img, installation_id, *, background=True, log=print):
+def push(img, installation_id, *, background=True, log=print, only=None):
     """Push one still `img` to every configured device. Returns 0/1 exit code.
 
     background=True updates the app's slot silently; the Tidbyt keeps its own
     rotation. background=False forces the app to the foreground immediately --
     don't batch-push many apps with that or the display flips through them fast.
+    `only` limits the push to a device label/token_env (or set of them), e.g.
+    only="Manson" for a Manson-only app so no slot is created on the other device.
     """
     if os.environ.get("SAVE_PREVIEW"):
         img.save("preview.png")
-    return _push_all(_encode([img], 0), installation_id, background, log)
+    return _push_all(_encode([img], 0), installation_id, background, log, only)
 
 
 def push_frames(frames, installation_id, *, frame_ms=120, background=True, log=print):

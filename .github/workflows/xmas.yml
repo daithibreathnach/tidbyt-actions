@@ -1,0 +1,28 @@
+name: xmas
+
+# Christmas countdown -> both Tidbyts. Fixed public date, no secret/API/tailnet.
+on:
+  workflow_dispatch: {}
+
+concurrency:
+  group: xmas
+  cancel-in-progress: false
+
+jobs:
+  push:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: System fonts (DejaVu)
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends fonts-dejavu-core
+      - run: pip install -r requirements.txt
+      - name: Render and push
+        env:
+          TIDBYT_TOKEN_IW: ${{ secrets.TIDBYT_TOKEN_IW }}
+          TIDBYT_TOKEN_MANSON: ${{ secrets.TIDBYT_TOKEN_MANSON }}
+        run: python xmas/xmas_tidbyt.py

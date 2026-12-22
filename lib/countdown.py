@@ -39,11 +39,11 @@ def _days_until(mmdd):
     return (target - today).days, target
 
 
-def render(title, mmdd):
+def render(title, mmdd, accent=GREEN):
     days, target = _days_until(mmdd)
     img = Image.new("RGB", (tidbyt.W, tidbyt.H), (0, 0, 0))
     d = ImageDraw.Draw(img)
-    d.text((1, 0), title, font=tidbyt.font(7), fill=GREEN)
+    d.text((1, 0), title, font=tidbyt.font(7), fill=accent)
 
     big = "TODAY" if days == 0 else str(days)
     has_sub = days != 0
@@ -74,12 +74,14 @@ def render(title, mmdd):
     return img, days, target
 
 
-def run(installation_id, title, date_env, log=print):
-    mmdd = os.environ.get(date_env)
-    if not mmdd:
-        log(f"  {date_env} secret not set yet - skipping (set it to go live)")
-        return 0  # expected until Dave sets the date secret; not an error
-    img, days, target = render(title, mmdd)
+def run(installation_id, title, date_env=None, log=print, mmdd=None, accent=GREEN):
+    # mmdd given directly (public date like Christmas) OR read from a secret env.
+    if mmdd is None:
+        mmdd = os.environ.get(date_env)
+        if not mmdd:
+            log(f"  {date_env} secret not set yet - skipping (set it to go live)")
+            return 0  # expected until Dave sets the date secret; not an error
+    img, days, target = render(title, mmdd, accent=accent)
     log(f"{installation_id}: {days}d until {target.isoformat()}")
     if os.environ.get("SAVE_PREVIEW"):
         img.save("preview.png")
