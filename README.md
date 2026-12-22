@@ -37,43 +37,74 @@ Then add a `.github/workflows/<app>.yml` (copy an existing one, change the path 
 cron) and you're done. Run `SAVE_PREVIEW=1 python <app>/<app>_tidbyt.py` locally
 to drop a `preview.png` without pushing.
 
-> The six migrated apps (below) are still self-contained copies; they'll move onto
-> `lib/` during the Jan-4 reconcile. New apps (e.g. `rte`) use `lib/` from the start.
-
 ## Apps
+
+Apps run in two batched loops — `tick-fast` and `tick-slow` — triggered externally
+by [cron-job.org](https://cron-job.org) hitting each workflow's `workflow_dispatch`,
+plus two apps on their own schedule. One app failing doesn't stop the others; the
+loop still goes red if any fail. All push to **both** Tidbyts unless noted.
+
+### `tick-fast` — every 15 min
+
+| app | installID | source |
+|---|---|---|
+| solar | solarprod | IW HA over tailnet (solar production) |
+| temps | temps3 | open-meteo (Manson / IW / Dublin outdoor, °C) |
+| batteries | batteries | IW HA over tailnet (lowest device battery + family-room presence dot) |
+| pool | pool | IW HA over tailnet (pool temp + pump/heater) |
+| leak | leaksensor | IW HA over tailnet (Droplet flow monitor) |
+| housestatus | housestatus | IW HA over tailnet (door lock + occupancy) |
+| rivian | rivianr1s | IW HA over tailnet (SAOIRSE battery % + cabin temp) |
+| mansonwx | mansonwx | open-meteo (Manson temp, condition icon, hi/lo) |
+| btc | btcprice | CoinGecko / Coinbase |
+| stock | msftstock | Yahoo Finance (MSFT) |
+| planes | planes | adsb.lol (aircraft overhead) |
+| firewatch | firewatch | NIFC + open-meteo |
+| quakes | quakes | USGS earthquake feed |
+| rte | rtenews | RTÉ News RSS |
+| spacex | spacex | Launch Library 2 (next launch) |
+| epoch | epoc | Unix epoch clock (no data) |
+
+### `tick-slow` — every 2 h
+
+| app | installID | source |
+|---|---|---|
+| rugby | rugby | ESPN core API (Ireland men: last + next) |
+| seahawks | seahawks | ESPN NFL (last + next) |
+| manutd | manutd | ESPN EPL (last + next) |
+| zihua | zihua | open-meteo (Zihuatanejo 3-day highs, °C) |
+| daylight | daylight | daylight length (sunrise/sunset) |
+| nikibday | nikibday | countdown to date in `NIKIBDAY` Secret |
+| xmas | xmas | countdown to 25 Dec |
+| irishword | irishword | built-in (Irish word of the day) |
+| spanishword | spanishword | built-in (Spanish word of the day) |
+| passes | passes | WSDOT ArcGIS (Stevens / Blewett pass status) |
+| lake | lake | USGS NWIS (Lake Chelan elevation) — **Manson only** |
+| wilde | wilde | built-in (Oscar Wilde quote, scrolls) |
+| prime | prime | built-in (random prime, Miller-Rabin) |
+| dwlogo | dwlogo | bundled image (DW bike logo) |
+
+### Own schedule
 
 | app | installID | source | cadence |
 |---|---|---|---|
 | iss | iss | Celestrak (skyfield) | 30 min |
-| btc | btcprice | CoinGecko / Coinbase | 15 min |
-| stock | msftstock | Yahoo Finance | 15 min |
-| firewatch | firewatch | NIFC + open-meteo | 30 min |
-| planes | planes | adsb.lol | 10 min |
-| bills | utilitybills | Gmail IMAP (SCE + Chelan PUD) | daily |
-| rte | rtenews | RTÉ News RSS | 20 min |
-| quakes | quakes | USGS earthquake feed | 20 min |
-| epoch | epoc | Unix epoch clock (no data) | 5 min |
-| solar | solarprod | IW HA over tailnet (Tailscale step) | 15 min |
-| temps | temps3 | IW HA over tailnet (3 thermostat zones, °C) | 15 min |
-| batteries | batteries | IW HA over tailnet (lowest device battery) | 30 min |
-| pool | pool | IW HA over tailnet (pool temp °C + pump/heater) | 15 min |
-| leak | leaksensor | IW HA over tailnet (Droplet flow monitor) | 15 min |
-| housestatus | housestatus | IW HA over tailnet (door lock + occupancy) | 15 min |
-| zihua | zihua | open-meteo (Zihuatanejo 3-day highs, °C) | 6 h |
-| spacex | spacex | Launch Library 2 (next launch + IW-visibility flag) | 30 min |
-| seahawks | seahawks | ESPN NFL (last result + next game) | 2 h |
-| manutd | manutd | ESPN EPL (last result + next match) | 2 h |
-| rugby | rugby | ESPN core API (Ireland men: last result + next fixture) | 2 h |
-| nikibday | nikibday | countdown to date in `NIKIBDAY` Secret | daily |
-| anniversary | anniversary | countdown to date in `ANNIVERSARY` Secret | daily |
+| bills | utilitybills | Gmail IMAP (SCE + Chelan PUD) | weekly (Mon) |
 
-### HA-bridge apps (solar, temps, batteries, pool, leak, housestatus)
+### HA-bridge apps (solar, batteries, pool, leak, housestatus, rivian)
 
-These read IW Home Assistant, which is **Tailscale-only** (off Nabu Casa). Their
-workflow runs a `tailscale/github-action` step to join the tailnet, then reads HA's
-REST API. They need three extra Secrets — `TS_AUTHKEY` (reusable+ephemeral, `tag:ci`),
+These read IW Home Assistant, which is **Tailscale-only** (off Nabu Casa). `tick-fast`
+runs a `tailscale/github-action` step to join the tailnet, then reads HA's REST API.
+They need three extra Secrets — `TS_AUTHKEY` (reusable+ephemeral, `tag:ci`),
 `HA_URL` (`http://<ha-tailnet-ip>:8123`), `HA_TOKEN` (HA long-lived token). The auth
 key expires 90 days out; switch it to a non-expiring Tailscale OAuth client before then.
+Occupancy/presence is only ever drawn on the display, never logged (public repo).
+
+### Tooling
+
+`maint` lists/deletes installation slots (`gh workflow run maint.yml -f action=list`),
+and `ha-find` lists HA entity ids matching search terms — ids + units only, never
+state values, so it's safe in the public log.
 
 ## Secrets (you set these; code never contains them)
 
@@ -83,11 +114,11 @@ gh secret set TIDBYT_TOKEN_MANSON --repo daithibreathnach/tidbyt-actions
 gh secret set GMAIL_USER --repo daithibreathnach/tidbyt-actions          # bills
 gh secret set GMAIL_APP_PASSWORD --repo daithibreathnach/tidbyt-actions  # bills
 gh secret set NIKIBDAY --repo daithibreathnach/tidbyt-actions            # countdown date MM-DD
-gh secret set ANNIVERSARY --repo daithibreathnach/tidbyt-actions         # countdown date MM-DD
 ```
 
-Personal countdown dates live only in Secrets (`NIKIBDAY`, `ANNIVERSARY`), never in
-the repo; an unset date makes that app skip cleanly instead of failing.
+The personal countdown date lives only in the `NIKIBDAY` Secret, never in the repo;
+an unset date makes that app skip cleanly instead of failing. (`xmas` is a public
+date, so it's in code.)
 
 `TIDBYT_TOKEN_*` are the per-device push JWTs. A device with no token is skipped,
 so you can run one house only.
@@ -99,6 +130,5 @@ so you can run one house only.
 - **Cadence** is GitHub-cron limited: 5-min floor, often late under load. Fine for
   slow displays; time-sensitive ones (planes, a live ISS pass) degrade.
 - **iss** persists its ephemeris/TLE cache via `actions/cache`; the rest are stateless.
-- **Jan-4 reconcile:** the six migrated apps came from the 2026-09-08 NAS archive,
-  not live source — diff each against the NAS copy when it's back (PowerSentinel
-  especially). See `house-monitoring/tidbyt-nas-reconcile.md`.
+- Every legacy NAS push slot is now either rebuilt here or retired — the migration
+  off the power-fragile NAS is complete.
