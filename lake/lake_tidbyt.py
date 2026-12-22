@@ -1,11 +1,10 @@
 #!/usr/bin/env python3
 """
-Lake Chelan level Tidbyt display -- slot `lake` (Manson only).
+Lake Chelan level Tidbyt display -- slot `lake`.
 
 Current lake-surface elevation from USGS NWIS (gauge 12452000, "Lake Chelan at
 Chelan, WA", parameter 00062). No key. Shows the elevation and a fill bar across
-the lake's regulated operating range. Pushed to the Manson device only (Manson
-is on Lake Chelan; it's not relevant to Indian Wells).
+the lake's regulated operating range. Pushed to both devices.
 """
 import os
 import sys
@@ -78,7 +77,7 @@ def run_once(log=print):
     log(f"lake: {elev:.2f} m ({frac * 100:.0f}% of range, {below:.1f} m below full)")
     if os.environ.get("SAVE_PREVIEW"):
         img.save("preview.png")
-    return tidbyt.push(img, INSTALLATION_ID, log=log, only="Manson")
+    return tidbyt.push(img, INSTALLATION_ID, log=log)
 
 
 if __name__ == "__main__":

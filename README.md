@@ -79,7 +79,7 @@ loop still goes red if any fail. All push to **both** Tidbyts unless noted.
 | irishword | irishword | built-in (Irish word of the day) |
 | spanishword | spanishword | built-in (Spanish word of the day) |
 | passes | passes | WSDOT ArcGIS (Stevens / Blewett pass status) |
-| lake | lake | USGS NWIS (Lake Chelan elevation) — **Manson only** |
+| lake | lake | USGS NWIS (Lake Chelan elevation, metres) |
 | wilde | wilde | built-in (Oscar Wilde quote, scrolls) |
 | prime | prime | built-in (random prime, Miller-Rabin) |
 | pi | pi | built-in (digits of Pi, scrolls forever) |
