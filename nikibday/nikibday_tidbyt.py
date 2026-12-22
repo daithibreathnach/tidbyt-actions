@@ -10,7 +10,8 @@ INSTALLATION_ID = "nikibday"
 
 
 def run_once(log=print):
-    return countdown.run(INSTALLATION_ID, "NIKI BDAY", "NIKIBDAY", log=log)
+    return countdown.run(INSTALLATION_ID, "NIKI BDAY", "NIKIBDAY", log=log,
+                         show_date=False)
 
 
 if __name__ == "__main__":
