@@ -216,7 +216,8 @@ def run_once(log=print, demo=False):
 
     def _fmt(k):
         info = bills.get(k) or {}
-        s = f"{k}={_amount_str(info.get('amount'))}"
+        # amounts are private; never logged (public repo)
+        s = f"{k}={'found' if info.get('amount') is not None else 'missing'}"
         age = info.get("age_days")
         if age is not None and age > STALE_DAYS:
             s += f"(STALE {age}d)"
