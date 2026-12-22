@@ -18,7 +18,9 @@ from lib import tidbyt  # noqa: E402
 
 INSTALLATION_ID = "lake"
 SITE = "12452000"
-FULL, LOW = 1100.0, 1079.0   # Chelan PUD regulated range: full pool / min pool (ft)
+FT_M = 0.3048                # USGS reports feet; the display is metric (metres)
+FULL_FT, LOW_FT = 1100.0, 1079.0   # Chelan PUD regulated range: full / min pool (ft)
+FULL, LOW = FULL_FT * FT_M, LOW_FT * FT_M   # same range, in metres
 
 BLUE  = (90, 160, 240)
 WHITE = (236, 240, 245)
@@ -43,14 +45,14 @@ def render(elev):
     img = Image.new("RGB", (tidbyt.W, tidbyt.H), (0, 0, 0))
     d = ImageDraw.Draw(img)
 
-    # Header: "CHELAN" left, "-N ft below full" (or FULL) right.
+    # Header: "CHELAN" left, "-N m below full" (or FULL) right.
     hf = tidbyt.font(7)
     d.text((1, 0), "CHELAN", font=hf, fill=BLUE)
-    cap = f"-{below:.0f}ft" if below >= 0.5 else "FULL"
+    cap = f"-{below:.1f}m" if below >= 0.15 else "FULL"
     d.text((tidbyt.W - d.textlength(cap, font=hf) - 1, 0), cap, font=hf, fill=DIM)
 
     # Elevation, big and centered. Width-fit keeps it inside the band above the bar.
-    big = f"{elev:.1f} ft"
+    big = f"{elev:.1f} m"
     f = tidbyt.fit_font(d, big, tidbyt.W - 2, [14, 13, 12, 11, 10])
     bb = d.textbbox((0, 0), big, font=f)
     y = 9 + (14 - (bb[3] - bb[1])) // 2 - bb[1]
@@ -68,12 +70,12 @@ def render(elev):
 
 def run_once(log=print):
     try:
-        elev = fetch_elev()
+        elev = fetch_elev() * FT_M   # feet -> metres
     except Exception as e:
         log(f"  USGS unreachable ({e}) - skipping push")
         return 1
     img, frac, below = render(elev)
-    log(f"lake: {elev:.2f} ft ({frac * 100:.0f}% of range, {below:.1f} ft below full)")
+    log(f"lake: {elev:.2f} m ({frac * 100:.0f}% of range, {below:.1f} m below full)")
     if os.environ.get("SAVE_PREVIEW"):
         img.save("preview.png")
     return tidbyt.push(img, INSTALLATION_ID, log=log, only="Manson")
