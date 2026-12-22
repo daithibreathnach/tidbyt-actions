@@ -44,8 +44,9 @@ def do_list():
         try:
             _, body = _req(API.format(dev=dev), token)
             items = json.loads(body).get("installations", [])
-            ids = ", ".join(sorted(i.get("id", "?") for i in items)) or "(none)"
-            print(f"{label}: {len(items)} slots -> {ids}")
+            print(f"{label}: {len(items)} slots")
+            for i in sorted(items, key=lambda x: x.get("id", "")):
+                print(f"    {i.get('id','?'):<28} appID={i.get('appID','') or '(push)'}")
         except Exception as e:
             print(f"{label}: ERROR {e}")
     return 0
