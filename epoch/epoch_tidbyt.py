@@ -2,13 +2,14 @@
 """
 Unix epoch clock Tidbyt display.
 
-Rebuilt from scratch (the NAS original wasn't in the archive) on the NAS-free
-pattern. CAVEAT: a pushed animation is a snapshot that loops, so this ticks
-once per second (looks live) but only re-syncs the true value at each push
-(cron */5). Between pushes it can read up to ~5 min behind -- the one display
-the Actions cadence can't make second-accurate the way a local loop did.
+Shows a SNAPSHOT of the real Unix timestamp (int(time.time())) as a still image,
+refreshed each push. No fake per-second ticking: the old build pushed a 60-frame
+animation that ticked locally then LOOPED back to the start, so between pushes it
+drifted and replayed seconds that no longer matched real epoch. A still is honest
+-- it's the true epoch at push time and jumps forward to the new real value every
+push. Granularity = the push cadence (currently the tick-fast loop, every 15 min);
+give epoch its own tighter cron-job.org job if you want the number to move sooner.
 
-Shows the current Unix timestamp big, with the matching UTC wall-clock under it.
 Run locally with SAVE_PREVIEW=1 to drop a preview.png.
 """
 
@@ -21,8 +22,6 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from lib import tidbyt  # noqa: E402
 
 INSTALLATION_ID = "epoc"   # matches the original NAS slot (not "epoch") so it adopts it
-FRAMES = 60              # seconds of ticking per push (loops after this)
-FRAME_MS = 1000
 
 GREEN = (0, 170, 120)
 WHITE = (236, 240, 245)
@@ -43,12 +42,12 @@ def _frame(ts):
 
 
 def run_once(log=print):
-    start = int(time.time())
-    frames = [_frame(start + i) for i in range(FRAMES)]
-    log(f"epoch {start} ({time.strftime('%Y-%m-%d %H:%M:%S UTC', time.gmtime(start))}), {FRAMES} ticks")
+    now = int(time.time())
+    img = _frame(now)
+    log(f"epoch {now} ({time.strftime('%Y-%m-%d %H:%M:%S UTC', time.gmtime(now))})")
     if os.environ.get("SAVE_PREVIEW"):
-        frames[0].save("preview.png")
-    return tidbyt.push_frames(frames, INSTALLATION_ID, frame_ms=FRAME_MS, log=log)
+        img.save("preview.png")
+    return tidbyt.push(img, INSTALLATION_ID, log=log)
 
 
 if __name__ == "__main__":
