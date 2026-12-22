@@ -15,7 +15,8 @@ INSTALLATION_ID = "batteries"
 # (label, entity) -- curated house devices (not phones/watch/tablet/vehicle)
 DEVICES = [
     ("Front door lock", "sensor.front_door_battery"),
-    ("Family rm motion", "sensor.iw_family_room_motion_battery"),
+    # Family-room "everything" presence sensor is USB-powered -- its battery
+    # entity is a phantom, so it's excluded from the replace-next list.
     ("Button", "sensor.button_battery"),
     ("Temp/humid sensor", "sensor.temperature_and_humidity_sensor_battery"),
     ("Sonos Move", "sensor.sonos_move_battery"),
