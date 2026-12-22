@@ -1,0 +1,31 @@
+name: ha-find
+
+# Discovery: list HA entity_ids (+ units only) matching search terms, over the
+# tailnet. No state values printed, so it's safe in a public log.
+on:
+  workflow_dispatch:
+    inputs:
+      terms:
+        description: space-separated search terms (id or friendly-name substrings)
+        required: true
+        default: saoirse rivian r1s
+
+jobs:
+  find:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Connect to tailnet
+        uses: tailscale/github-action@v3
+        with:
+          authkey: ${{ secrets.TS_AUTHKEY }}
+      - name: Find entities
+        env:
+          HA_URL: ${{ secrets.HA_URL }}
+          HA_TOKEN: ${{ secrets.HA_TOKEN }}
+          TERMS: ${{ inputs.terms }}
+        run: python tools/ha_find.py $TERMS
