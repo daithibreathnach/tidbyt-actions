@@ -1,0 +1,43 @@
+name: maint
+
+# Manual device maintenance: list the slots on each Tidbyt, or delete an orphan
+# slot by name. Dispatch-only; runs with the per-device token secrets in scope.
+
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: list all slots, or delete one
+        required: true
+        default: list
+        type: choice
+        options: [list, delete]
+      slot:
+        description: slot / installationID to delete (only used by delete)
+        required: false
+        default: ""
+
+jobs:
+  maint:
+    runs-on: ubuntu-latest
+    env:
+      TIDBYT_TOKEN_IW: ${{ secrets.TIDBYT_TOKEN_IW }}
+      TIDBYT_TOKEN_MANSON: ${{ secrets.TIDBYT_TOKEN_MANSON }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install deps (lib imports Pillow)
+        run: pip install -r requirements.txt
+      - name: Run maintenance
+        env:
+          ACTION: ${{ inputs.action }}
+          SLOT: ${{ inputs.slot }}
+        run: |
+          if [ "$ACTION" = "delete" ]; then
+            if [ -z "$SLOT" ]; then echo "delete needs a slot"; exit 2; fi
+            python tools/installations.py delete "$SLOT"
+          else
+            python tools/installations.py list
+          fi
