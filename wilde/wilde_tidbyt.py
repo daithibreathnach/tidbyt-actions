@@ -2,9 +2,9 @@
 """
 Oscar Wilde quote-of-the-day Tidbyt display -- slot `wilde`.
 
-Shows one accurate Wilde epigram, word-wrapped and auto-sized to the 64x32
-display, with a small "-- WILDE" in green-carnation green. The quote rotates once
-a day by Pacific date, so both houses show the same line. No API / HA / tailnet.
+Shows one accurate Wilde epigram in a large font, scrolling UP the 64x32 display,
+with a "-- WILDE" in green-carnation green at the end. The quote rotates once a day
+by Pacific date, so both houses show the same line. No API / HA / tailnet.
 """
 import os
 import sys
@@ -78,49 +78,55 @@ def _wrap(d, text, f, max_w):
     return lines
 
 
-def render(quote):
-    img = Image.new("RGB", (tidbyt.W, tidbyt.H), (0, 0, 0))
-    d = ImageDraw.Draw(img)
-    af = tidbyt.font(6)
-    ah = 8  # author strip height
+SIZE = 11          # large, readable quote font
+HOLD = 7           # frames to pause at top and bottom
+FRAME_MS = 110     # per-frame duration
 
-    # Largest font whose wrapped quote + author strip fits the panel.
-    chosen = None
-    for sz in (11, 10, 9, 8, 7, 6):
-        f = tidbyt.font(sz)
-        lines = _wrap(d, quote, f, tidbyt.W - 2)
-        if any(d.textlength(l, font=f) > tidbyt.W - 2 for l in lines):
-            continue  # an unbreakable word still overflows at this size
-        lh = sz + 2
-        if len(lines) * lh <= tidbyt.H - ah:
-            chosen = (f, lines, lh)
-            break
-    if chosen is None:  # very long: smallest font, drop author, allow tight fit
-        f = tidbyt.font(6)
-        lines = _wrap(d, quote, f, tidbyt.W - 2)
-        chosen = (f, lines, 7)
-        ah = 0
 
-    f, lines, lh = chosen
-    block = len(lines) * lh
-    y = max(0, (tidbyt.H - ah - block) // 2)
+def frames(quote):
+    """A list of 64x32 frames that scroll the quote (large font) up the panel."""
+    f = tidbyt.font(SIZE)
+    af = tidbyt.font(7)
+    lh = SIZE + 3
+
+    measure = ImageDraw.Draw(Image.new("RGB", (tidbyt.W, tidbyt.H)))
+    lines = _wrap(measure, quote, f, tidbyt.W - 2)
+
+    top_pad, gap, author_h, bot_pad = 3, 5, 10, 3
+    tall_h = max(tidbyt.H, top_pad + len(lines) * lh + gap + author_h + bot_pad)
+    tall = Image.new("RGB", (tidbyt.W, tall_h), (0, 0, 0))
+    d = ImageDraw.Draw(tall)
+
+    y = top_pad
     for l in lines:
         w = d.textlength(l, font=f)
         d.text(((tidbyt.W - w) // 2, y), l, font=f, fill=QUOTE)
         y += lh
-    if ah:
-        aw = d.textlength(AUTHOR, font=af)
-        d.text((tidbyt.W - 1 - aw, tidbyt.H - 7), AUTHOR, font=af, fill=GREEN)
-    return img
+    y += gap
+    aw = d.textlength(AUTHOR, font=af)
+    d.text((tidbyt.W - 1 - aw, y), AUTHOR, font=af, fill=GREEN)
+
+    max_off = tall_h - tidbyt.H
+    if max_off <= 0:
+        return [tall.crop((0, 0, tidbyt.W, tidbyt.H))]
+
+    out = [tall.crop((0, 0, tidbyt.W, tidbyt.H))] * HOLD
+    off = 0
+    while off < max_off:
+        off = min(off + 1, max_off)
+        out.append(tall.crop((0, off, tidbyt.W, off + tidbyt.H)))
+    out += [tall.crop((0, max_off, tidbyt.W, max_off + tidbyt.H))] * HOLD
+    return out
 
 
 def run_once(log=print):
     q = pick()
     log(f"wilde: {q}")
-    img = render(q)
+    fr = frames(q)
     if os.environ.get("SAVE_PREVIEW"):
-        img.save("preview.png")
-    return tidbyt.push(img, INSTALLATION_ID, log=log)
+        for i, im in enumerate(fr):
+            im.save(f"frame_{i:03d}.png")
+    return tidbyt.push_frames(fr, INSTALLATION_ID, frame_ms=FRAME_MS, log=log)
 
 
 if __name__ == "__main__":
