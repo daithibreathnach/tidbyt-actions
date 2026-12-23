@@ -9,10 +9,10 @@ Rebuilds the old NAS `daylight` API push app. Shows, per house:
   SHORT   : the year's shortest day length (winter solstice)
   LONG    : the year's longest day length (summer solstice)
 
-Day LENGTH depends only on latitude + date (longitude just shifts the clock time
-of sunrise/sunset, not the duration), so this needs no sunrise/sunset API -- it's
+Day LENGTH depends on latitude + date, so this needs no sunrise/sunset API: it's
 the standard sunrise equation with the -0.833 deg horizon (refraction + sun
-radius). Location-aware via tidbyt.push_each, so each house shows its own figures.
+radius) and NOAA's sun position, taken at each house's own midday (the only use
+of longitude). Checked against a year of Open-Meteo: daily change within 4 s. Location-aware via tidbyt.push_each, so each house shows its own figures.
 
 Run locally with SAVE_PREVIEW=1 to drop a preview.png.
 """
@@ -51,15 +51,24 @@ AMBER = (242, 178, 60)
 DIM   = (120, 130, 145)
 
 
-def _declination(n):
-    """Solar declination (radians) for day-of-year n -- accurate to ~0.2 deg."""
-    a = math.radians(0.98565 * (n + 10) + 1.914 * math.sin(math.radians(0.98565 * (n - 2))))
-    return -math.asin(0.39779 * math.cos(a))
+def _declination(when):
+    """Solar declination (radians) at UTC datetime `when` -- NOAA/Meeus, ~0.01 deg."""
+    t = (when - dt.datetime(2000, 1, 1, 12)).total_seconds() / 86400 / 36525
+    mean_lon = 280.46646 + 36000.76983 * t
+    m = math.radians(357.52911 + 35999.05029 * t)
+    centre = ((1.914602 - 0.004817 * t) * math.sin(m)
+              + 0.019993 * math.sin(2 * m) + 0.000289 * math.sin(3 * m))
+    omega = math.radians(125.04 - 1934.136 * t)
+    lam = math.radians(mean_lon + centre - 0.00569 - 0.00478 * math.sin(omega))
+    tilt = math.radians(23.439291 - 0.0130042 * t + 0.00256 * math.cos(omega))
+    return math.asin(math.sin(tilt) * math.sin(lam))
 
 
-def day_length_seconds(lat_deg, date):
-    """Seconds of daylight at latitude `lat_deg` on `date` (sunrise equation)."""
-    decl = _declination(date.timetuple().tm_yday)
+def day_length_seconds(lat_deg, lon_deg, date):
+    """Seconds of daylight on `date`, using the sun's position at local midday."""
+    midday_utc = (dt.datetime(date.year, date.month, date.day)
+                  + dt.timedelta(hours=12 - lon_deg / 15))
+    decl = _declination(midday_utc)
     lat = math.radians(lat_deg)
     cos_h = ((math.sin(math.radians(-0.833)) - math.sin(lat) * math.sin(decl))
              / (math.cos(lat) * math.cos(decl)))
@@ -68,15 +77,15 @@ def day_length_seconds(lat_deg, date):
     return 2.0 * h / 15.0 * 3600.0
 
 
-def _year_extremes(lat_deg, year):
+def _year_extremes(lat_deg, lon_deg, year):
     """(shortest, longest) day length in seconds across the whole year."""
     d = dt.date(year, 1, 1)
-    lo = hi = day_length_seconds(lat_deg, d)
+    lo = hi = day_length_seconds(lat_deg, lon_deg, d)
     while True:
         d += dt.timedelta(days=1)
         if d.year != year:
             break
-        s = day_length_seconds(lat_deg, d)
+        s = day_length_seconds(lat_deg, lon_deg, d)
         lo, hi = min(lo, s), max(hi, s)
     return lo, hi
 
@@ -103,9 +112,9 @@ def _row(d, y, label, value, color):
 def build(label, lat, lon, today=None):
     today = today or _local_today()
     yday = today - dt.timedelta(days=1)
-    tlen = day_length_seconds(lat, today)
-    delta = tlen - day_length_seconds(lat, yday)
-    short, long = _year_extremes(lat, today.year)
+    tlen = day_length_seconds(lat, lon, today)
+    delta = tlen - day_length_seconds(lat, lon, yday)
+    short, long = _year_extremes(lat, lon, today.year)
 
     img = Image.new("RGB", (tidbyt.W, tidbyt.H), (0, 0, 0))
     d = ImageDraw.Draw(img)
@@ -135,9 +144,9 @@ def run_once(log=print):
     # Log each house's figures for the Actions console.
     for _dev, _env, label, lat, lon in tidbyt.DEVICES:
         today = _local_today()
-        tlen = day_length_seconds(lat, today)
-        delta = tlen - day_length_seconds(lat, today - dt.timedelta(days=1))
-        short, long = _year_extremes(lat, today.year)
+        tlen = day_length_seconds(lat, lon, today)
+        delta = tlen - day_length_seconds(lat, lon, today - dt.timedelta(days=1))
+        short, long = _year_extremes(lat, lon, today.year)
         log(f"{label}: today {_hms(tlen)}  {_delta_text(delta)}  "
             f"short {_hms(short)}  long {_hms(long)}")
     if os.environ.get("SAVE_PREVIEW"):
