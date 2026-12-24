@@ -334,6 +334,11 @@ def run_once(log=print):
     frames = build_frames(status, weather)
     if os.environ.get("SAVE_PREVIEW"):
         frames[SCENE // 3].save("preview.png")
+    # PIN_FOREGROUND=<device label> shows the card on that one display right now.
+    pin = os.environ.get("PIN_FOREGROUND")
+    if pin:
+        return tidbyt.push_frames(frames, INSTALLATION_ID, frame_ms=FRAME_MS,
+                                  background=False, only=pin, log=log)
     return tidbyt.push_frames(frames, INSTALLATION_ID, frame_ms=FRAME_MS, log=log)
 
 

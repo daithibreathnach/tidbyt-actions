@@ -138,9 +138,9 @@ def push(img, installation_id, *, background=True, log=print, only=None):
     return _push_all(_encode([img], 0), installation_id, background, log, only)
 
 
-def push_frames(frames, installation_id, *, frame_ms=120, background=True, log=print):
-    """Push an animated WebP (looping, `frame_ms` each) to every device. 0/1 exit code."""
-    return _push_all(_encode(frames, frame_ms), installation_id, background, log)
+def push_frames(frames, installation_id, *, frame_ms=120, background=True, log=print, only=None):
+    """Push an animated WebP (looping, `frame_ms` each) to every device, or just `only`. 0/1 exit code."""
+    return _push_all(_encode(frames, frame_ms), installation_id, background, log, only)
 
 
 def push_each(build, installation_id, *, frame_ms=120, background=True, log=print):
