@@ -37,7 +37,7 @@ jobs:
           TIDBYT_TOKEN_MANSON: ${{ secrets.TIDBYT_TOKEN_MANSON }}
         run: |
           fail=0
-          for a in solar temps batteries pool leak housestatus btc stock planes firewatch quakes rte spacex epoch rivian mansonwx; do
+          for a in solar temps batteries pool leak housestatus btc stock planes firewatch quakes rte spacex epoch rivian mansonwx passes; do
             echo "::group::$a"
             if ! python "$a/${a}_tidbyt.py"; then
               echo "!! $a failed"; fail=1

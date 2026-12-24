@@ -56,6 +56,7 @@ loop still goes red if any fail. All push to **both** Tidbyts unless noted.
 | housestatus | housestatus | IW HA over tailnet (door lock + WHO: DAITHI on presence) |
 | rivian | rivianr1s | IW HA over tailnet (SAOIRSE battery % + cabin temp) |
 | mansonwx | mansonwx | open-meteo (Manson temp, condition icon, hi/lo) |
+| passes | passes | WSDOT ArcGIS (Stevens / Blewett driving rules) + Open-Meteo summit weather |
 | btc | btcprice | CoinGecko / Coinbase |
 | stock | msftstock | Yahoo Finance (MSFT) |
 | planes | planes | adsb.lol (aircraft overhead) |
@@ -78,7 +79,6 @@ loop still goes red if any fail. All push to **both** Tidbyts unless noted.
 | xmas | xmas | countdown to 25 Dec |
 | irishword | irishword | built-in (Irish word of the day) |
 | spanishword | spanishword | built-in (Spanish word of the day) |
-| passes | passes | WSDOT ArcGIS (Stevens / Blewett pass status) |
 | lake | lake | USGS NWIS (Lake Chelan elevation, metres) |
 | wilde | wilde | built-in (Oscar Wilde quote, scrolls) |
 | prime | prime | built-in (random prime, Miller-Rabin) |
