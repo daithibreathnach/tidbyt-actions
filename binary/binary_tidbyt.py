@@ -5,9 +5,12 @@
 Counts 00000000 -> 11111111 on eight round lamps (ring = 0, filled = 1), one colour
 per bit. Above them, the same byte three more ways: decimal, its ASCII character, and
 hex. Below, a scrolling trace records every bit, one row per lamp and one column per
-count, which draws the repeating pattern hidden inside binary. The first counts are
-slow enough to follow, then it speeds up. At 255 there is no ninth bit, so it
-overflows and rolls back to zero.
+count, which draws the repeating pattern hidden inside binary. At 255 there is no
+ninth bit, so it overflows and rolls back to zero.
+
+The Tidbyt cuts every app off after a fixed time (App Cycle Speed in the phone app),
+too short for 256 readable steps. So it counts slowly to 10, fast-forwards (>>)
+through the middle, then slows down for the last few up to 11111111.
 No API / HA / tailnet.
 """
 import os
@@ -95,13 +98,15 @@ def _blank():
     return img, ImageDraw.Draw(img)
 
 
-def count_frame(n):
+def count_frame(n, fast=False):
     img, d = _blank()
     dec = f"{n:03d}"
     lead = len(dec) - len(str(n))
     text(d, 0, 0, dec[:lead], DIM)
     text(d, lead * 6, 0, dec[lead:], WHITE)
-    if 33 <= n <= 126:
+    if fast:
+        text(d, 24, 0, ">>", AMBER)
+    elif 33 <= n <= 126:
         text(d, 27, 0, chr(n), AMBER)
     else:
         d.point([(29, 3)], fill=DIM)                # no printable character
@@ -125,38 +130,36 @@ def overflow_frames():
         d = ImageDraw.Draw(img)
         for i in range(8):
             _lamp(d, i, 1, hot=1.0 if (i + k) % 2 else 0.0)
-        out.append((img, 130))
+        out.append((img, 90))
     for k in range(9):                              # the carry ripples right to left
         img, d = _blank()
         text(d, 8, 0, "OVERFLOW", RED if k % 2 == 0 else _scale(RED, .55))
         for i in range(8):
             _lamp(d, i, i < 8 - k, hot=1.0 if i == 7 - k else 0.0)
         _trace(d, 255 + k)
-        out.append((img, 90))
+        out.append((img, 70))
     img, d = _blank()
     text(d, 2, 0, "255+1=0 ?!", AMBER)
     for i in range(8):
         _lamp(d, i, 0)
     _trace(d, 264)
-    out.append((img, 900))
+    out.append((img, 1000))
     return out
 
 
-def step_ms(n):
-    """Slow enough to follow at first, then faster and faster."""
-    return 180 if n < 4 else 120 if n < 8 else 80 if n < 16 else 50 if n < 32 else 40
-
-
 def frames():
-    """[(image, milliseconds)] for one full count."""
-    return [(count_frame(n), step_ms(n)) for n in range(256)] + overflow_frames()
+    """[(image, milliseconds)] for one full run, about 9 s."""
+    slow = [(count_frame(n), 320) for n in range(11)]
+    skip = [(count_frame(n, fast=True), 50) for n in range(17, 249, 11)]
+    end = [(count_frame(n), 320) for n in range(251, 255)] + [(count_frame(255), 900)]
+    return slow + skip + end + overflow_frames()
 
 
 def run_once(log=print):
     images, times = zip(*frames())
     log(f"binary: {len(images)} frames, {sum(times) / 1000:.1f}s")
     if os.environ.get("SAVE_PREVIEW"):
-        images[90].save("preview.png")
+        images[6].save("preview.png")
     # PIN_FOREGROUND=<device label> shows the card on that one display right now.
     pin = os.environ.get("PIN_FOREGROUND")
     opts = {"background": False, "only": pin} if pin else {}
