@@ -53,17 +53,26 @@ def _get(url):
         return json.load(r)
 
 
-def fetch_level():
-    """(level now, change over the past 7 days or None), in metres."""
-    data = _get("https://waterservices.usgs.gov/nwis/iv/?format=json"
-                f"&sites={SITE}&parameterCd=00062&period=P8D")
+def _readings(when=""):
+    """[(time, metres)] from the gauge: the latest reading, or a window given by `when`."""
+    data = _get(f"https://waterservices.usgs.gov/nwis/iv/?format=json&sites={SITE}&parameterCd=00062{when}")
     vals = [(datetime.datetime.fromisoformat(v["dateTime"]), float(v["value"]) * FT_M)
             for v in data["value"]["timeSeries"][0]["values"][0]["value"]]
-    vals = [(t, v) for t, v in vals if 300 < v < 360]     # drops USGS "no data" markers
-    now_t, now = vals[-1]
-    week = now_t - datetime.timedelta(days=7)
-    then_t, then = min(vals, key=lambda p: abs(p[0] - week))
-    return now, (now - then if abs(then_t - week) < datetime.timedelta(hours=12) else None)
+    return [(t, v) for t, v in vals if 300 < v < 360]     # drops USGS "no data" markers
+
+
+def fetch_level():
+    """(level now, change over the past 7 days or None), in metres."""
+    # Two small requests: asking for the whole week in one reply was big enough to stall.
+    now_t, now = _readings()[-1]
+    try:
+        week = now_t.astimezone(datetime.timezone.utc) - datetime.timedelta(days=7)
+        span = [(week + datetime.timedelta(hours=h)).strftime("%Y-%m-%dT%H:%MZ") for h in (-1, 1)]
+        then = min(_readings(f"&startDT={span[0]}&endDT={span[1]}"), key=lambda p: abs(p[0] - week))[1]
+        return now, now - then
+    except Exception as e:
+        print(f"  no reading from a week ago ({type(e).__name__}) - leaving out the change")
+        return now, None
 
 
 def fetch_sky():
