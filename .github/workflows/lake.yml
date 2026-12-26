@@ -1,6 +1,6 @@
 name: lake
 
-# Lake Chelan level (USGS) -> Manson Tidbyt only. No key/HA/tailnet.
+# Lake Chelan level (USGS) + Open-Meteo sky -> both Tidbyts. No key/HA/tailnet.
 on:
   workflow_dispatch:
     inputs:
