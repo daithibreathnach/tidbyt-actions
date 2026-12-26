@@ -1,0 +1,32 @@
+name: binary
+
+# 8-bit binary counter, 0 to 255 -> both Tidbyts. No key / HA / tailnet.
+on:
+  workflow_dispatch:
+    inputs:
+      pin:
+        description: "Device label to show on now (e.g. 'Indian Wells'); blank = normal background push to both"
+        required: false
+        default: ""
+
+concurrency:
+  group: binary
+  cancel-in-progress: false
+
+jobs:
+  push:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - name: Render and push
+        env:
+          TIDBYT_TOKEN_IW: ${{ secrets.TIDBYT_TOKEN_IW }}
+          TIDBYT_TOKEN_MANSON: ${{ secrets.TIDBYT_TOKEN_MANSON }}
+          PIN_FOREGROUND: ${{ github.event.inputs.pin }}
+        run: python binary/binary_tidbyt.py

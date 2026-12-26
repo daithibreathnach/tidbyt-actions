@@ -83,7 +83,8 @@ loop still goes red if any fail. All push to **both** Tidbyts unless noted.
 | wilde | wilde | built-in (Oscar Wilde quote, scrolls) |
 | prime | prime | built-in (random prime, Miller-Rabin) |
 | pi | pi | built-in (digits of Pi, scrolls forever) |
-| dwlogo | dwlogo | bundled image (DW bike logo) |
+| dwlogo | dwlogo | bundled image (DW bike logo, animated: bike rolls in, DW drops on) |
+| binary | binary | built-in (8-bit binary counter, 0 to 255) |
 
 ### Own schedule
 

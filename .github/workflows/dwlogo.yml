@@ -1,8 +1,13 @@
 name: dwlogo
 
-# DW bike logo (static image) -> both Tidbyts. No key / HA / tailnet.
+# DW bike logo (animated: bike rolls in, DW drops on) -> both Tidbyts. No key / HA / tailnet.
 on:
-  workflow_dispatch: {}
+  workflow_dispatch:
+    inputs:
+      pin:
+        description: "Device label to show on now (e.g. 'Indian Wells'); blank = normal background push to both"
+        required: false
+        default: ""
 
 concurrency:
   group: dwlogo
@@ -23,4 +28,5 @@ jobs:
         env:
           TIDBYT_TOKEN_IW: ${{ secrets.TIDBYT_TOKEN_IW }}
           TIDBYT_TOKEN_MANSON: ${{ secrets.TIDBYT_TOKEN_MANSON }}
+          PIN_FOREGROUND: ${{ github.event.inputs.pin }}
         run: python dwlogo/dwlogo_tidbyt.py
