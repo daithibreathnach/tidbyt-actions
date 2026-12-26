@@ -3,7 +3,12 @@ name: solar
 # IW solar -> both Tidbyts. The runner joins the tailnet (Tailscale step) to
 # reach IW Home Assistant, which is Tailscale-only (off Nabu Casa).
 on:
-  workflow_dispatch: {}
+  workflow_dispatch:
+    inputs:
+      pin:
+        description: "Device label to show on now (e.g. 'Indian Wells'); blank = normal background push to both"
+        required: false
+        default: ""
 
 concurrency:
   group: solar
@@ -32,4 +37,5 @@ jobs:
           HA_TOKEN: ${{ secrets.HA_TOKEN }}
           TIDBYT_TOKEN_IW: ${{ secrets.TIDBYT_TOKEN_IW }}
           TIDBYT_TOKEN_MANSON: ${{ secrets.TIDBYT_TOKEN_MANSON }}
+          PIN_FOREGROUND: ${{ github.event.inputs.pin }}
         run: python solar/solar_tidbyt.py

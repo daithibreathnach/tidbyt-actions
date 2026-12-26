@@ -48,7 +48,7 @@ loop still goes red if any fail. All push to **both** Tidbyts unless noted.
 
 | app | installID | source |
 |---|---|---|
-| solar | solarprod | IW HA over tailnet (solar production) |
+| solar | solarprod | IW HA over tailnet (animated: day curve, all 24 panels, Rivian km) |
 | temps | temps3 | open-meteo (Manson / IW / Dublin outdoor, °C) |
 | batteries | batteries | IW HA over tailnet (lowest device battery + family-room presence dot) |
 | pool | pool | IW HA over tailnet (pool temp + pump/heater) |
