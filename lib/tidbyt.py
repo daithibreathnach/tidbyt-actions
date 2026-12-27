@@ -79,6 +79,24 @@ def ha_float(entity_id, default=None):
         return default
 
 
+CARD_MS = 9400      # every animated card runs exactly this long
+
+
+def _even(frames, frame_ms):
+    """Milliseconds per frame, adding up to CARD_MS so all cards get the same time: a shorter
+    card rests on its last frame, a longer one plays slightly faster."""
+    ms = list(frame_ms) if isinstance(frame_ms, (list, tuple)) else [frame_ms] * len(frames)
+    total = sum(ms)
+    if total > CARD_MS:
+        ends, at = [], 0
+        for m in ms:
+            at += m
+            ends.append(round(at * CARD_MS / total))
+        ms = [e - s for s, e in zip([0] + ends, ends)]
+    ms[-1] += CARD_MS - sum(ms)
+    return ms
+
+
 def _encode(frames, frame_ms):
     """A list of 1+ frames -> base64 WebP (still if one frame, animated if more)."""
     buf = BytesIO()
@@ -86,7 +104,7 @@ def _encode(frames, frame_ms):
         frames[0].save(buf, format="WebP", lossless=True)
     else:
         frames[0].save(buf, format="WebP", save_all=True, append_images=frames[1:],
-                       duration=frame_ms, loop=0, lossless=True)
+                       duration=_even(frames, frame_ms), loop=0, lossless=True)
     return base64.b64encode(buf.getvalue()).decode()
 
 

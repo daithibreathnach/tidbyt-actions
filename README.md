@@ -131,6 +131,8 @@ so you can run one house only.
   locations live in the code (tokens/creds in Secrets; coordinates are town-level).
 - **Cadence** is GitHub-cron limited: 5-min floor, often late under load. Fine for
   slow displays; time-sensitive ones (planes, a live ISS pass) degrade.
+- **Card length**: `lib/tidbyt.py` makes every animated card exactly 9.4 s (`CARD_MS`). How long the display
+  stays on each app is the App Cycle Speed setting in the Tidbyt phone app, per device.
 - **iss** persists its ephemeris/TLE cache via `actions/cache`; the rest are stateless.
 - Every legacy NAS push slot is now either rebuilt here or retired — the migration
   off the power-fragile NAS is complete.
