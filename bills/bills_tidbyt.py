@@ -4,7 +4,7 @@ Utility bills Tidbyt display -- slot `utilitybills`.
 
 The latest electricity bill for both homes, each with where its power comes from: the desert
 line from SCE, the Columbia dams for Chelan PUD. A red amount means no new bill has arrived
-for over 35 days. Amounts are drawn, never logged (the log is public).
+for over 35 days; green is a credit. Amounts are drawn, never logged (the log is public).
   IW  -> SCE (Southern California Edison)
   MAN -> Chelan County PUD
 Neither utility has an API, so totals are read from the monthly "bill available"
@@ -32,17 +32,20 @@ from lib import pixelfont as P, stage as S, tidbyt, weatherart as A  # noqa: E40
 INSTALLATION_ID = "utilitybills"
 STALE_DAYS = 35
 
+# A solar credit arrives as "$-16.99" (or "-$16.99"): the sign may sit either side of the $.
+MONEY = r"([-\u2212]?)\$\s*([-\u2212]?)\s*([\d,]+\.\d{2})"
+
 BILLS = [
     {
         "key": "SCE", "place": "Desert", "color": (255, 170, 70),
         "gmail": 'sce@message.sce.com',
-        "amt_re": r"(?:amount due|total amount due|please pay)[^$]*\$\s*([\d,]+\.\d{2})",
+        "amt_re": r"(?:amount due|total amount due|please pay)[^$]*?" + MONEY,
         "due_re": r"due (?:date|by)[:\s]*([0-9]{1,2}/[0-9]{1,2}(?:/[0-9]{2,4})?)",
     },
     {
         "key": "PUD", "place": "Manson", "color": (120, 190, 255),
         "gmail": '"Chelan County PUD bill is available"',
-        "amt_re": r"amount due[:\s]*\$\s*([\d,]+\.\d{2})",
+        "amt_re": r"amount due[:\s]*" + MONEY,
         "due_re": r"due date[:\s]*([0-9]{1,2}/[0-9]{1,2}/[0-9]{2,4})",
     },
 ]
@@ -65,6 +68,12 @@ def _body_text(msg):
         except Exception:
             pass
     return "\n".join(parts)
+
+
+def money(m):
+    """Signed amount from a MONEY match; negative = the utility owes you."""
+    v = float(m.group(3).replace(",", ""))
+    return -v if m.group(1) or m.group(2) else v
 
 
 def fetch_bills():
@@ -99,7 +108,7 @@ def fetch_bills():
                     text = _body_text(email.message_from_bytes(md[0][1]))
                     m = re.search(b["amt_re"], text, re.I)
                     if m:
-                        res["amount"] = float(m.group(1).replace(",", ""))
+                        res["amount"] = money(m)
                         dm = re.search(b["due_re"], text, re.I)
                         if dm:
                             res["due"] = dm.group(1)
@@ -171,19 +180,23 @@ BILLS[0]["art"], BILLS[1]["art"] = _pylons, _dam
 
 def scene(b, info, n=88):
     amt, age, due = info.get("amount"), info.get("age_days"), due_text(info.get("due"))
+    credit = amt is not None and amt < 0
     stale, out = amt is not None and age is not None and age > STALE_DAYS, []
     for f in range(n):
         img, d = S.canvas()
         b["art"](d, f)
         d.rectangle([22, 0, 63, 31], fill=(0, 0, 0))
         S.prose_c(d, 0, b["place"], b["color"], 23)
-        s = "--" if amt is None else f"${amt * S.ease(f / 34):,.2f}"
-        full = "--" if amt is None else f"${amt:,.2f}"
+        sign = "-" if credit else ""
+        s = "--" if amt is None else f"{sign}${abs(amt) * S.ease(f / 34):,.2f}"
+        full = "--" if amt is None else f"{sign}${abs(amt):,.2f}"
         if P.prose_w(full) > 40:
             s, full = s.rsplit(".", 1)[0], full.rsplit(".", 1)[0]
-        S.tall(d, 63 - P.prose_w(s) if amt is not None else 40, 9, s, S.RED if stale else S.WHITE if amt is not None else S.DIM)
+        S.tall(d, 63 - P.prose_w(s) if amt is not None else 40, 9, s, S.RED if stale else S.GREEN if credit else S.WHITE if amt is not None else S.DIM)
         if stale and f % 30 < 15:
             S.prose_c(d, 24, "old bill", S.RED, 23)
+        elif credit and f > 30:
+            S.prose_c(d, 24, "credit", S.GREEN, 23)
         elif due and f > 30:                                     # "due", then the date
             S.prose_c(d, 24, due[:3] if f < 48 else due[4:], S.AMBER, 23)
         out.append(img)
