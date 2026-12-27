@@ -65,6 +65,7 @@ loop still goes red if any fail. All push to **both** Tidbyts unless noted.
 | rte | rtenews | RTÉ News RSS (animated: globe intro, top stories by page) |
 | spacex | spacex | Launch Library 2 (animated: next launch countdown, liftoff, mission; green = visible from IW) |
 | epoch | epoc | Unix epoch clock (animated: true timestamp + 32 bits, next 100 million, 2038 bug) |
+| prime | prime | built-in (animated: random prime vs divisors, Ulam spiral, facts) |
 
 ### `tick-slow` — every 2 h
 
@@ -81,7 +82,6 @@ loop still goes red if any fail. All push to **both** Tidbyts unless noted.
 | spanishword | spanishword | built-in (animated: Spanish word quiz with a picture for each word) |
 | lake | lake | USGS NWIS (Lake Chelan level, metres) + Open-Meteo sky; animated surface scene and dive |
 | wilde | wilde | built-in (animated: Oscar Wilde quote on stage, by page) |
-| prime | prime | built-in (animated: random prime vs divisors, Ulam spiral, facts) |
 | pi | pi | built-in (animated: rolling wheel, digit walk, today's date found in Pi) |
 | dwlogo | dwlogo | bundled image (DW bike logo, animated: bike rolls in, DW drops on) |
 | binary | binary | built-in (8-bit binary counter to 255, fast-forwards the middle) |

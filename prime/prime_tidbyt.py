@@ -2,8 +2,8 @@
 """
 Random prime -- slot `prime`.
 
-Each run picks a new prime from 2 up to 30 digits (usually short, now and then huge)
-and puts it on trial:
+A new prime every 15 minutes, from 2 digits up to 30 (usually short, now and then huge),
+the same one in both houses. It goes on trial:
   1. The digits spin into place, then divisors attack one after another. Every one
      fails, the number turns gold, PRIME!
   2. Its neighbourhood as an Ulam spiral: our prime in the middle, the numbers after
@@ -20,6 +20,7 @@ import math
 import os
 import random
 import sys
+import time
 from PIL import Image, ImageDraw
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -29,7 +30,8 @@ from lib.weatherart import mix  # noqa: E402
 
 INSTALLATION_ID = "prime"
 MAX_DIGITS = 30
-GROW = 0.80            # chance to add another digit; mean ~5 digits, long tail
+SLOT_SEC = 900         # the number changes with the 15-minute slot
+GROW = 0.80            # chance to add another digit; mean ~6 digits, long tail
 
 FRAME_MS = 50
 TRIAL_F, SPIRAL_F = 96, 90
@@ -64,15 +66,16 @@ def _is_prime(n):
     return True
 
 
-def pick_prime():
-    digits = 1
-    while random.random() < GROW and digits < MAX_DIGITS:
+def pick_prime(slot=None):
+    """The slot decides the number, so both houses agree. Never one digit: with only 2, 3, 5
+    and 7 to choose from, the card kept landing on the same number and looked stuck."""
+    rng = random.Random(int(time.time() // SLOT_SEC) if slot is None else slot)
+    digits = 2
+    while rng.random() < GROW and digits < MAX_DIGITS:
         digits += 1
-    if digits == 1:
-        return random.choice([2, 3, 5, 7])
     lo, hi = 10 ** (digits - 1), 10 ** digits - 1
     while True:
-        n = random.randrange(lo, hi) | 1
+        n = rng.randrange(lo, hi) | 1
         if _is_prime(n):
             return n
 
