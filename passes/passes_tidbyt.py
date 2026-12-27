@@ -5,9 +5,11 @@ WA mountain pass Tidbyt display -- slot `passes`.
 One animated scene per pass (Stevens, then Blewett): the pass name and current
 temperature on top, a little mountain road with live weather in the middle, and
 the driving rule for right now at the bottom, with the snow due in the next 24 h.
+Both passes always use the same layout: in snow season each shows its snow figure,
+even when it is +0cm, and a rule with a second half flips to it part-way.
 
     OPEN     green   no restrictions
-    TIRES    amber   traction tires advised or required
+    TIRES    amber   traction tires (flips to ADVISED or REQ'D)
     CHAINS   orange  chains required (flips to AWD OK when all wheel drive is exempt)
     CLOSED   red     road closed; the car waits at a barrier
     NOTICE   amber   a message this app does not recognise -- check WSDOT
@@ -97,6 +99,26 @@ def status_of(attrs):
     return max(a, b), (side or "")[:1].upper()
 
 
+def second_word(level, attrs):
+    """(word, colour) the rule flips to half-way through, or None."""
+    if level == CHAINS_AWD:
+        return "AWD OK", GREEN
+    if level == TIRES:
+        said = f"{attrs.get('PublicMessage1')} {attrs.get('PublicMessage2')}".lower()
+        said = re.sub(r"chains required on vehicles over [\d,]+[^.;]*", " ", said)     # trucks only
+        if "required" in said:
+            return "REQ'D", AMBER
+        if "advised" in said:
+            return "ADVISED", AMBER
+    return None
+
+
+def snow_season(status, weather):
+    """True if either pass has snow about, so both show a snow figure or neither does."""
+    return any(wx["snow24"] >= .5 or wx["temp"] <= 2 for wx in weather.values()) or any(
+        "snow" in str((a or {}).get("RoadCondition")).lower() for a in status.values())
+
+
 def _get(url):
     req = urllib.request.Request(url, headers={"User-Agent": "tidbyt-actions"})
     with web.urlopen(req, timeout=20) as r:
@@ -151,7 +173,8 @@ _BIG = {   # 7 px tall
     "O": "01110 10001 10001 10001 10001 10001 01110", "P": "11110 10001 10001 11110 10000 10000 10000",
     "R": "11110 10001 10001 11110 10100 10010 10001", "S": "01111 10000 10000 01110 00001 00001 11110",
     "T": "11111 00100 00100 00100 00100 00100 00100", "V": "10001 10001 10001 10001 10001 01010 00100",
-    "W": "10001 10001 10001 10101 10101 10101 01010", " ": "00 00 00 00 00 00 00",
+    "W": "10001 10001 10001 10101 10101 10101 01010", "Q": "01110 10001 10001 10001 10101 10010 01101",
+    "'": "1 1 0 0 0 0 0", " ": "00 00 00 00 00 00 00",
 }
 _SMALL = {  # 5 px tall
     "0": "111 101 101 101 111", "1": "010 110 010 010 111", "2": "111 001 111 100 111",
@@ -260,8 +283,8 @@ def _weather(d, kind, wind, heavy, flakes, f):
             d.rectangle([x + 3, y, x + 8, y], fill=(125, 134, 150))
 
 
-def scene(label, ridge, attrs, wx):
-    """All frames for one pass."""
+def scene(label, ridge, attrs, wx, show_snow=False):
+    """All frames for one pass. `show_snow` puts the 24 h snow figure up even if it is +0cm."""
     level, side = status_of(attrs) if attrs else (None, "")
     word, col = STYLE[level] if attrs else ("NO DATA", DIM)
     kind = sky_kind(wx, attrs)
@@ -277,9 +300,11 @@ def scene(label, ridge, attrs, wx):
         text(d, 63 - text_w(s, _SMALL), 1, s, _SMALL, COLD if t <= 0 else AMBER if t > 22 else GREEN)
     if side:
         word += " " + side
-    if snow24 >= 1:
+    second = second_word(level, attrs) if attrs and not side else None
+    if wx and (show_snow or snow24 >= .5):
         s = f"+{round(snow24)}cm"
-        if text_w(word, _BIG) + text_w(s, _SMALL) + 5 <= 64:
+        widest = max(text_w(w, _BIG) for w in (word, second[0] if second else ""))
+        if widest + text_w(s, _SMALL) + 3 <= 64:
             text(d, 63 - text_w(s, _SMALL), 26, s, _SMALL, WHITE)
 
     rng = random.Random(label)
@@ -300,15 +325,16 @@ def scene(label, ridge, attrs, wx):
             else:
                 _car(d, x - 12)
         _weather(d, kind, wx["wind"] if wx else 0, snow24 >= 10, flakes, f)
-        flip = level == CHAINS_AWD and not side and f >= SCENE // 2
-        text(d, 1, 25, "AWD OK" if flip else word, _BIG, GREEN if flip else col)
+        w, c = second if second and f >= SCENE // 2 else (word, col)
+        text(d, 1, 25, w, _BIG, c)
         frames.append(img)
     return frames
 
 
 def build_frames(status, weather):
+    snow = snow_season(status, weather)
     return [fr for label, _m, _la, _lo, ridge in PASSES
-            for fr in scene(label, ridge, status.get(label), weather.get(label))]
+            for fr in scene(label, ridge, status.get(label), weather.get(label), snow)]
 
 
 def run_once(log=print):
