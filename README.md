@@ -55,6 +55,7 @@ loop still goes red if any fail. All push to **both** Tidbyts unless noted.
 | leak | leaksensor | IW HA over tailnet (animated: Droplet flow monitor, OK / ALERT / OFFLINE, litres a minute) |
 | housestatus | housestatus | IW HA over tailnet (animated: the house, front door + padlock, DAITHI in the window on presence) |
 | rivian | rivianr1s | IW HA over tailnet (animated: SAOIRSE parked / driving / charging, battery %, range km, cabin °C) |
+| crewtemp | crewtemp | open-meteo (animated: a tiny crew with ladders swaps the bars from the last temperature to the one now; each display shows its own house) |
 | mansonwx | mansonwx | open-meteo (animated: live lake scene, feels-like, next 24 h) |
 | passes | passes | WSDOT ArcGIS (Stevens / Blewett driving rules) + Open-Meteo summit weather |
 | btc | btcprice | CoinGecko / Coinbase (animated: spinning coin, 24 h chart, BTC + ETH) |
