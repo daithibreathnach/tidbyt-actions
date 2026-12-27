@@ -49,13 +49,13 @@ loop still goes red if any fail. All push to **both** Tidbyts unless noted.
 | app | installID | source |
 |---|---|---|
 | solar | solarprod | IW HA over tailnet (animated: day curve, all 24 panels, Rivian km) |
-| temps | temps3 | open-meteo (Manson / IW / Dublin outdoor, °C) |
+| temps | temps3 | open-meteo (animated: Manson / IW / Dublin live weather, °C) |
 | batteries | batteries | IW HA over tailnet (lowest device battery + family-room presence dot) |
-| pool | pool | IW HA over tailnet (pool temp + pump/heater) |
+| pool | pool | IW HA over tailnet (animated: diver picked by water temp, pump hours, heater) |
 | leak | leaksensor | IW HA over tailnet (Droplet flow monitor) |
 | housestatus | housestatus | IW HA over tailnet (door lock + WHO: DAITHI on presence) |
 | rivian | rivianr1s | IW HA over tailnet (SAOIRSE battery % + cabin temp) |
-| mansonwx | mansonwx | open-meteo (Manson temp, condition icon, hi/lo) |
+| mansonwx | mansonwx | open-meteo (animated: live lake scene, feels-like, next 24 h) |
 | passes | passes | WSDOT ArcGIS (Stevens / Blewett driving rules) + Open-Meteo summit weather |
 | btc | btcprice | CoinGecko / Coinbase |
 | stock | msftstock | Yahoo Finance (MSFT) |
@@ -75,7 +75,7 @@ loop still goes red if any fail. All push to **both** Tidbyts unless noted.
 | manutd | manutd | ESPN EPL (last + next) |
 | zihua | zihua | open-meteo (Zihuatanejo 3-day highs, °C) |
 | daylight | daylight | daylight length (sunrise/sunset) |
-| nikibday | nikibday | countdown to date in `NIKIBDAY` Secret (day count only) |
+| nikibday | nikibday | countdown to date in `NIKIBDAY` Secret (cherry tree by season, days left, cake progress) |
 | xmas | xmas | countdown to 25 Dec |
 | irishword | irishword | built-in (Irish word of the day) |
 | spanishword | spanishword | built-in (Spanish word of the day) |

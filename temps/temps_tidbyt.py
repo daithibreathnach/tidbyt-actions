@@ -1,86 +1,109 @@
 #!/usr/bin/env python3
 """
-Outdoor temperatures Tidbyt display -- Manson, Indian Wells, Dublin (slot temps3).
+Manson, Indian Wells and Dublin weather -- slot `temps3`.
 
-Current outdoor temp for the three places, in Celsius, from Open-Meteo (free, no
-API key). No Home Assistant / tailnet dependency, so it keeps working when the IW
-HA bridge or the NAS is down -- unlike the old HA-bridged indoor-zones version.
-One request fetches all three locations.
+Opens on three windows side by side so the temperatures compare at a glance, then
+visits each place: its own landmark, with its real light, clouds, rain or snow.
 
-Run locally with SAVE_PREVIEW=1 to drop a preview.png.
+Open-Meteo only (free, no key), one request for all three. No Home Assistant or
+tailnet, so it keeps working when a house is offline.
 """
 import os
 import sys
-import json
-import urllib.request
 from PIL import Image, ImageDraw
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from lib import tidbyt, web  # noqa: E402
+from lib import tidbyt, weatherart as art  # noqa: E402
+from lib.pixelfont import text, small, small_w, degree  # noqa: E402
 
 INSTALLATION_ID = "temps3"
 
-# (label, lat, lon) -- town-level public coords. Order = display order.
+# (short label, name, lat, lon, scenery) -- town-level public coords. Order = display order.
 CITIES = [
-    ("MAN", 47.89, -120.16),      # Manson, WA
-    ("IW",  33.72, -116.34),      # Indian Wells, CA
-    ("DUB", 53.3498, -6.2603),    # Dublin, Ireland
+    ("MAN", "MANSON", 47.89, -120.16, art.manson),
+    ("IW", "IND WELLS", 33.72, -116.34, art.desert),
+    ("DUB", "DUBLIN", 53.3498, -6.2603, art.dublin),
 ]
-
-WHITE = (236, 240, 245)
-DIM   = (120, 130, 145)
-
-
-def temp_color(c):
-    if c is None:
-        return DIM
-    if c < 8:
-        return (90, 160, 240)     # cold -> blue
-    if c > 22:
-        return (240, 140, 40)     # warm -> orange
-    return (80, 200, 110)         # mild -> green
+FRAME_MS = 50
+ALL_F, CITY_F = 58, 42
+WHITE = (240, 244, 250)
+DIM = (125, 135, 155)
 
 
-def fetch_temps():
-    """Current temperature_2m (C) for every city, in CITIES order; None on gaps."""
-    lats = ",".join(str(c[1]) for c in CITIES)
-    lons = ",".join(str(c[2]) for c in CITIES)
-    url = (f"https://api.open-meteo.com/v1/forecast?latitude={lats}&longitude={lons}"
-           f"&current=temperature_2m&temperature_unit=celsius")
-    req = urllib.request.Request(url, headers={"User-Agent": "tidbyt-actions"})
-    with web.urlopen(req, timeout=15) as r:
-        data = json.load(r)
-    if isinstance(data, dict):      # single-location response is a dict, not a list
-        data = [data]
-    return [d.get("current", {}).get("temperature_2m") for d in data]
+def all_frames(rows):
+    out = []
+    for f in range(ALL_F):
+        img = Image.new("RGB", (tidbyt.W, tidbyt.H))
+        d = ImageDraw.Draw(img)
+        for i, ((label, _n, _a, _o, place), s) in enumerate(zip(CITIES, rows)):
+            x = i * 22
+            win = Image.new("RGB", (20, 16))
+            art.scene(ImageDraw.Draw(win), 20, 16, f, s, place)
+            img.paste(win, (x, 8))
+            text(d, x + (20 - len(label) * 6 + 1) // 2, 0, label, WHITE)
+            t, col = str(round(s["temp"])), art.temp_colour(s["temp"])
+            if len(t) < 3:
+                tx = x + (20 - len(t) * 6 - 3) // 2
+                text(d, tx, 25, t, col)
+                degree(d, tx + len(t) * 6, 25, col)
+            else:
+                tx = x + (20 - small_w(t) - 4) // 2
+                small(d, tx, 26, t, col)
+                degree(d, tx + small_w(t) + 1, 26, col)
+        px = 66 - f * 1.35                                       # a plane on its way over
+        for dx, dy in ((0, 0), (1, 0), (2, 0), (3, 0), (4, 0), (4, -1), (2, 1), (2, -1)):
+            q = int(px + dx)
+            if 0 <= q < 64 and q % 22 < 20:
+                d.point([(q, 11 + dy)], fill=WHITE)
+        out.append(img)
+    return out
 
 
-def render(rows):
-    img = Image.new("RGB", (tidbyt.W, tidbyt.H), (0, 0, 0))
-    d = ImageDraw.Draw(img)
-    for i, (label, c) in enumerate(rows):
-        y = i * 11
-        d.text((1, y), label, font=tidbyt.font(9), fill=DIM)
-        txt = "--" if c is None else f"{round(c)}\u00b0"
-        tf = tidbyt.font(10)
-        d.text((tidbyt.W - d.textlength(txt, font=tf) - 1, y - 1), txt,
-               font=tf, fill=temp_color(c))
-    return img
+def city_frames(i, s, home):
+    _l, name, _a, _o, place = CITIES[i]
+    out = []
+    for f in range(CITY_F):
+        img = Image.new("RGB", (tidbyt.W, tidbyt.H))
+        win = Image.new("RGB", (64, 17))
+        art.scene(ImageDraw.Draw(win), 64, 17, f + 20, s, place)
+        img.paste(win, (0, 8))
+        d = ImageDraw.Draw(img)
+        text(d, 0, 0, name, WHITE)
+        ahead = round((s["offset"] - home) / 3600)
+        if ahead:
+            lab = f"{ahead:+d}h"
+            small(d, 64 - small_w(lab), 1, lab, DIM)
+        t, col = str(round(s["temp"])), art.temp_colour(s["temp"])
+        text(d, 0, 25, t, col)
+        degree(d, len(t) * 6, 25, col)
+        text(d, 65 - len(s["kind"]) * 6, 25, s["kind"], DIM)
+        out.append(img)
+    return out
+
+
+def build_frames(rows):
+    out = all_frames(rows)
+    for i, s in enumerate(rows):
+        out += city_frames(i, s, rows[0]["offset"])
+    return out
 
 
 def run_once(log=print):
     try:
-        temps = fetch_temps()
+        rows = art.fetch([(c[2], c[3]) for c in CITIES])
+        if len(rows) != len(CITIES) or any(s["temp"] is None for s in rows):
+            raise ValueError("incomplete reply")
     except Exception as e:
         log(f"  Open-Meteo unreachable ({e}) - skipping push")
         return 1
-    rows = [(CITIES[i][0], temps[i] if i < len(temps) else None)
-            for i in range(len(CITIES))]
-    log("temps: " + ", ".join(f"{l} {('--' if c is None else round(c))}" for l, c in rows))
-    img = render(rows)
+    log("temps: " + ", ".join(f"{c[0]} {round(s['temp'])} {s['kind'].lower()}" for c, s in zip(CITIES, rows)))
+    fr = build_frames(rows)
     if os.environ.get("SAVE_PREVIEW"):
-        img.save("preview.png")
-    return tidbyt.push(img, INSTALLATION_ID, log=log)
+        fr[20].save("preview.png")
+    # PIN_FOREGROUND=<device label> shows the card on that one display right now.
+    pin = os.environ.get("PIN_FOREGROUND")
+    opts = {"background": False, "only": pin} if pin else {}
+    return tidbyt.push_frames(fr, INSTALLATION_ID, frame_ms=FRAME_MS, log=log, **opts)
 
 
 if __name__ == "__main__":

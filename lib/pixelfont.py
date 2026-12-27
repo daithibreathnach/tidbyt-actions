@@ -28,6 +28,21 @@ def text(d, x, y, s, col):
         x += 6
 
 
+def big(d, x, y, s, col, edge=(0, 0, 0)):
+    """Double size: 14 px tall, 12 px per character, with a dark edge so it reads over a picture."""
+    dots = [(x + n * 12 + i * 2, y + j * 2) for n, ch in enumerate(s) for i in range(5) for j in range(8)
+            if FONT[(ord(ch) - 32) * 5 + i] >> j & 1]
+    for px, py in dots:
+        d.rectangle([px - 1, py - 1, px + 2, py + 2], fill=edge)
+    for px, py in dots:
+        d.rectangle([px, py, px + 1, py + 1], fill=col)
+
+
+def degree(d, x, y, col):
+    """A 3 px degree ring."""
+    d.point([(x + 1, y), (x, y + 1), (x + 2, y + 1), (x + 1, y + 2)], fill=col)
+
+
 _SMALL = {
     "0": "111 101 101 101 111", "1": "010 110 010 010 111", "2": "111 001 111 100 111",
     "3": "111 001 111 001 111", "4": "101 101 111 001 001", "5": "111 100 111 001 111",
@@ -35,6 +50,7 @@ _SMALL = {
     "9": "111 101 111 001 111", "-": "00 00 11 00 00", "+": "000 010 111 010 000",
     ".": "0 0 0 0 1", " ": "0 0 0 0 0",
     "c": "000 111 100 100 111", "m": "00000 11111 10101 10101 10101",
+    ":": "0 1 0 1 0", "a": "000 011 101 101 011", "p": "000 110 101 110 100", "h": "100 100 110 101 101",
     "v": "00000 11111 01110 00100 00000", "^": "00000 00100 01110 11111 00000",   # down / up arrows
 }
 

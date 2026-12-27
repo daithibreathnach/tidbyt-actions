@@ -1,145 +1,126 @@
 #!/usr/bin/env python3
 """
-Manson weather Tidbyt display -- slot `mansonwx` (Manson device only).
+Manson weather -- slot `mansonwx`.
 
-Current temperature (big), a condition icon, and today's hi/lo for Manson, WA.
-Open-Meteo (free, no API key), Celsius to match the temps app. No HA / tailnet, so
-it survives the IW bridge / NAS being down.
+  1. The lake right now: real light, moon phase, cloud cover, wind, rain or snow,
+     with the temperature big and what it feels like.
+  2. The next 24 hours: the temperature line drawn hour by hour, night shaded, a
+     dotted freezing line, rain or snow falling at the hours it is due.
+
+Open-Meteo (free, no key). No Home Assistant or tailnet needed.
 """
 import os
 import sys
-import json
-import math
-import urllib.request
 from PIL import Image, ImageDraw
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from lib import tidbyt, web  # noqa: E402
+from lib import tidbyt, weatherart as art  # noqa: E402
+from lib.pixelfont import text, big, small, small_w, degree  # noqa: E402
 
 INSTALLATION_ID = "mansonwx"
 LAT, LON = 47.89, -120.16   # Manson, WA (town-level public coords)
 
-WHITE  = (236, 240, 245)
-DIM    = (120, 130, 145)
-WARM   = (240, 140, 40)
-COLD   = (90, 160, 240)
-SUN    = (250, 205, 60)
-CLOUD  = (150, 160, 175)
-BOLT   = (245, 215, 70)
+FRAME_MS = 50
+NOW_F, NEXT_F = 96, 86
+WHITE = (240, 244, 250)
+DIM = (125, 135, 155)
+WARM, COLD = (255, 160, 60), (110, 175, 255)
 
 
-def temp_color(c):
-    if c is None:
-        return DIM
-    if c < 8:
-        return COLD
-    if c > 22:
-        return WARM
-    return (80, 200, 110)
-
-
-def fetch():
-    url = (f"https://api.open-meteo.com/v1/forecast?latitude={LAT}&longitude={LON}"
-           "&current=temperature_2m,weather_code"
-           "&daily=temperature_2m_max,temperature_2m_min"
-           "&temperature_unit=celsius&timezone=America%2FLos_Angeles&forecast_days=1")
-    req = urllib.request.Request(url, headers={"User-Agent": "tidbyt-actions"})
-    with web.urlopen(req, timeout=15) as r:
-        d = json.load(r)
-    cur = d.get("current", {})
-    daily = d.get("daily", {})
-    hi = (daily.get("temperature_2m_max") or [None])[0]
-    lo = (daily.get("temperature_2m_min") or [None])[0]
-    return cur.get("temperature_2m"), cur.get("weather_code"), hi, lo
-
-
-# --- tiny condition icons, drawn into a ~16x12 box at (ox, oy) ---
-def _cloud(d, ox, oy, col=CLOUD):
-    d.ellipse([ox + 1, oy + 3, ox + 8, oy + 10], fill=col)
-    d.ellipse([ox + 5, oy + 1, ox + 13, oy + 9], fill=col)
-    d.ellipse([ox + 8, oy + 3, ox + 15, oy + 10], fill=col)
-    d.rectangle([ox + 3, oy + 6, ox + 13, oy + 10], fill=col)
-
-
-def _sun(d, ox, oy, col=SUN, r=3):
-    cx, cy = ox + 8, oy + 6
-    for a in range(0, 360, 45):
-        dx, dy = math.cos(math.radians(a)), math.sin(math.radians(a))
-        d.line([cx + dx * (r + 2), cy + dy * (r + 2),
-                cx + dx * (r + 4), cy + dy * (r + 4)], fill=col)
-    d.ellipse([cx - r, cy - r, cx + r, cy + r], fill=col)
-
-
-def _precip(d, ox, oy, col, snow=False):
-    _cloud(d, ox, oy)
-    for i, px in enumerate((ox + 4, ox + 8, ox + 12)):
-        py = oy + 11 + (i % 2)
-        if snow:
-            d.point([(px, py), (px, py + 1)], fill=col)
+def now_frames(s):
+    t, col = str(round(s["temp"])), art.temp_colour(s["temp"])
+    out = []
+    for f in range(NOW_F):
+        img = Image.new("RGB", (tidbyt.W, tidbyt.H))
+        win = Image.new("RGB", (64, 24))
+        art.scene(ImageDraw.Draw(win), 64, 24, f, s, art.manson)
+        img.paste(win, (0, 0))
+        d = ImageDraw.Draw(img)
+        big(d, 2, 1, t, col)
+        x = 2 + len(t) * 12
+        d.rectangle([x - 1, 0, x + 4, 5], fill=(0, 0, 0))
+        d.rectangle([x, 1, x + 3, 4], outline=col)
+        if f < NOW_F * .42 or s["feels"] is None:
+            text(d, 0, 25, "MANSON", WHITE)
+        elif f < NOW_F * .7:
+            text(d, 0, 25, s["kind"], WHITE)
         else:
-            d.line([px, py, px - 1, py + 2], fill=col)
+            feels = f"FEELS {round(s['feels'])}"
+            text(d, 0, 25, feels, WHITE)
+            degree(d, len(feels) * 6, 25, WHITE)
+        out.append(img)
+    return out
 
 
-def draw_icon(d, code, ox, oy):
-    c = code if code is not None else -1
-    if c == 0:
-        _sun(d, ox, oy)
-    elif c in (1, 2):
-        _sun(d, ox + 1, oy - 1, (225, 190, 80), r=2)
-        _cloud(d, ox, oy + 2)
-    elif c in (3, 45, 48):
-        _cloud(d, ox, oy)
-    elif (51 <= c <= 67) or (80 <= c <= 82):
-        _precip(d, ox, oy, COLD)
-    elif (71 <= c <= 77) or c in (85, 86):
-        _precip(d, ox, oy, WHITE, snow=True)
-    elif 95 <= c <= 99:
-        _cloud(d, ox, oy)
-        d.line([ox + 8, oy + 10, ox + 6, oy + 14], fill=BOLT)
-        d.line([ox + 6, oy + 14, ox + 9, oy + 13], fill=BOLT)
-    else:
-        _cloud(d, ox, oy)
+def next_frames(s):
+    temps, n = s["temps"], len(s["temps"]) - 1
+    lo, hi = min(temps), max(temps)
+    mid, span = (lo + hi) / 2, max(6, hi - lo)
+    y_of = lambda t: round(17 - (t - mid) / span * 11)
+    at = []
+    for x in range(64):
+        k = x / 63 * n
+        i = min(int(k), n - 1)
+        at.append(temps[i] + (temps[i + 1] - temps[i]) * (k - i))
+    hour = [min(n - 1, x * n // 64) for x in range(64)]
+    totals = ([(f"{s['snow_cm']:.0f}cm", art.SNOW)] if s["snow_cm"] >= .5 else
+              [(f"{s['rain_mm']:.0f}mm", art.RAIN)] if s["rain_mm"] >= .5 else [])
+    out = []
+    for f in range(NEXT_F):
+        img = Image.new("RGB", (tidbyt.W, tidbyt.H))
+        d = ImageDraw.Draw(img)
+        head = min(63, int(f * 1.35))
+        for x in range(64):                                      # day and night behind the line
+            d.line([x, 8, x, 24], fill=(18, 40, 74) if s["days"][hour[x]] else (7, 9, 24))
+        if 9 <= y_of(0) <= 23:
+            for x in range(0, 64, 3):
+                d.point([(x, y_of(0))], fill=(120, 150, 200))
+        for x in range(head + 1):
+            y = y_of(at[x])
+            col = art.temp_colour(at[x])
+            for yy in range(y, 25):
+                d.point([(x, yy)], fill=art.mix(col, (6, 10, 24), .45 + (yy - y) / 22) if yy > y else col)
+            if s["kinds"][hour[x]] in ("SNOW", "RAIN", "STORM"):
+                snow = s["kinds"][hour[x]] == "SNOW"
+                yy = 8 + int(x * 7.3 + f * (.3 if snow else .8)) % 17
+                if yy < y:
+                    d.point([(x, yy)], fill=art.SNOW if snow else art.RAIN)
+        y = y_of(at[head])
+        if head < 63 or f // 6 % 2:
+            d.rectangle([head - 1, y - 1, head + 1, y + 1], fill=WHITE)
+        text(d, 0, 0, "NEXT 24H", DIM)
+        x = 0
+        for lab, val, col in (("^", hi, WARM), ("v", lo, COLD)):
+            t = lab + str(round(val))
+            small(d, x, 26, t, col)
+            degree(d, x + small_w(t) + 1, 26, col)
+            x += small_w(t) + 8
+        for t, col in totals:
+            small(d, 64 - small_w(t), 26, t, col)
+        out.append(img)
+    return out
 
 
-def render(temp, code, hi, lo):
-    img = Image.new("RGB", (tidbyt.W, tidbyt.H), (0, 0, 0))
-    d = ImageDraw.Draw(img)
-
-    d.text((1, 0), "MANSON", font=tidbyt.font(8), fill=DIM)
-    draw_icon(d, code, 47, 1)
-
-    # Big current temp, fit into the left column so it never reaches the hi/lo.
-    txt = "--" if temp is None else f"{round(temp)}\u00b0"
-    tf = tidbyt.fit_font(d, txt, 36, [16, 15, 14, 13, 12, 11])
-    d.text((1, 10), txt, font=tf, fill=temp_color(temp))
-
-    # Hi/Lo stacked on the right, each right-aligned so it can't run off-screen.
-    sf = tidbyt.font(8)
-    hs = "--" if hi is None else f"{round(hi)}\u00b0"
-    ls = "--" if lo is None else f"{round(lo)}\u00b0"
-
-    def rline(y, label, val, vcol):
-        vw = d.textlength(val, font=sf)
-        d.text((tidbyt.W - 1 - vw, y), val, font=sf, fill=vcol)
-        lw = d.textlength(label, font=sf)
-        d.text((tidbyt.W - 2 - vw - lw, y), label, font=sf, fill=DIM)
-
-    rline(12, "H", hs, WARM)
-    rline(22, "L", ls, COLD)
-    return img
+def build_frames(s):
+    return now_frames(s) + next_frames(s)
 
 
 def run_once(log=print):
     try:
-        temp, code, hi, lo = fetch()
+        s = art.fetch([(LAT, LON)])[0]
+        if s["temp"] is None:
+            raise ValueError("no temperature")
     except Exception as e:
         log(f"  Open-Meteo unreachable ({e}) - skipping push")
         return 1
-    log(f"mansonwx: {temp}C code={code} hi={hi} lo={lo}")
-    img = render(temp, code, hi, lo)
+    log(f"mansonwx: {s['temp']}C feels {s['feels']} {s['kind'].lower()}, next 24h {min(s['temps'])} to {max(s['temps'])}")
+    fr = build_frames(s)
     if os.environ.get("SAVE_PREVIEW"):
-        img.save("preview.png")
-    return tidbyt.push(img, INSTALLATION_ID, log=log)
+        fr[20].save("preview.png")
+    # PIN_FOREGROUND=<device label> shows the card on that one display right now.
+    pin = os.environ.get("PIN_FOREGROUND")
+    opts = {"background": False, "only": pin} if pin else {}
+    return tidbyt.push_frames(fr, INSTALLATION_ID, frame_ms=FRAME_MS, log=log, **opts)
 
 
 if __name__ == "__main__":
