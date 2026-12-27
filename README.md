@@ -82,7 +82,7 @@ loop still goes red if any fail. All push to **both** Tidbyts unless noted.
 | lake | lake | USGS NWIS (Lake Chelan level, metres) + Open-Meteo sky; animated surface scene and dive |
 | wilde | wilde | built-in (Oscar Wilde quote, scrolls) |
 | prime | prime | built-in (animated: random prime vs divisors, Ulam spiral, facts) |
-| pi | pi | built-in (digits of Pi, scrolls forever) |
+| pi | pi | built-in (animated: rolling wheel, digit walk, today's date found in Pi) |
 | dwlogo | dwlogo | bundled image (DW bike logo, animated: bike rolls in, DW drops on) |
 | binary | binary | built-in (8-bit binary counter to 255, fast-forwards the middle) |
 
