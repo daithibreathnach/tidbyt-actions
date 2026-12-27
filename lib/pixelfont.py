@@ -3,7 +3,9 @@ Pixel fonts drawn dot by dot, so text is crisp and identical on every machine.
 
   text(d, x, y, "ABC", colour)         7 px tall, 6 px per character
   small(d, x, y, "12cm", colour)       5 px tall, digits and a few symbols
+  prose(d, x, y, "Gardaí", colour)     7 px tall, letters only as wide as they need, with fadas
 """
+import unicodedata
 
 # Classic 5x7 character set, codes 32-126, five column bytes each (low bit at the top).
 FONT = bytes.fromhex(
@@ -64,3 +66,52 @@ def small(d, x, y, s, col):
         rows = _SMALL[c].split()
         d.point([(x + i, y + j) for j, r in enumerate(rows) for i, p in enumerate(r) if p == "1"], fill=col)
         x += len(rows[0]) + 1
+
+
+# --- running text: proportional, with fadas -------------------------------------
+_PLAIN = {"\u2018": "'", "\u2019": "'", "\u201c": '"', "\u201d": '"', "\u2013": "-", "\u2014": "-", "\u2026": "...", "\u00a0": " "}
+_EXTRA = {"\u20ac": "00111 01000 11110 01000 11110 01000 00111", "\u00a3": "00110 01001 01000 11100 01000 01000 11111"}
+_ACCENTS = {"\u0301": [(3, 0), (2, 1)], "\u0300": [(1, 0), (2, 1)], "\u0308": [(1, 0), (3, 0)], "\u0302": [(2, 0), (1, 1), (3, 1)], "\u0303": [(1, 1), (2, 0), (3, 1)]}
+
+
+def _glyph(ch):
+    """[(x, y)] dots of one character, starting at column 0, and its width."""
+    if ch == " ":
+        return [], 2
+    if ch in _EXTRA:
+        dots = [(i, j) for j, r in enumerate(_EXTRA[ch].split()) for i, p in enumerate(r) if p == "1"]
+    else:
+        base, *marks = unicodedata.normalize("NFKD", ch)
+        if not " " < base <= "~":
+            return [], -1
+        o = (ord(base) - 32) * 5
+        dots = [(i, j) for i in range(5) for j in range(8) if FONT[o + i] >> j & 1]
+        mark = next((_ACCENTS[m] for m in marks if m in _ACCENTS), None)
+        if mark:
+            if base.isupper():                                   # squeeze a capital to fit its accent
+                keep = {0: 2, 2: 3, 3: 4, 4: 5, 6: 6}
+                dots = [(i, keep[j]) for i, j in dots if j in keep]
+                mark = [(4, 0), (3, 0), (2, 1)] if mark[0] == (3, 0) else mark
+            elif base == "i":
+                dots = [(i, j) for i, j in dots if j > 1]        # the accent replaces the dot
+                mark = [(4, 0), (3, 1)] if mark[0] == (3, 0) else mark
+            dots = dots + mark
+    left = min(i for i, _ in dots)
+    return [(i - left, j) for i, j in dots], max(i for i, _ in dots) - left + 1
+
+
+def plain(s):
+    """Curly quotes and dashes made simple; letters with accents left alone."""
+    return " ".join("".join(_PLAIN.get(c, c) for c in s).split())
+
+
+def prose_w(s):
+    return sum(_glyph(c)[1] + 1 for c in s) - 1 if s else 0
+
+
+def prose(d, x, y, s, col):
+    for ch in s:
+        dots, w = _glyph(ch)
+        if dots:
+            d.point([(x + i, y + j) for i, j in dots], fill=col)
+        x += w + 1

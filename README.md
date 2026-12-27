@@ -62,7 +62,7 @@ loop still goes red if any fail. All push to **both** Tidbyts unless noted.
 | planes | planes | adsb.lol (aircraft overhead) |
 | firewatch | firewatch | NIFC + open-meteo |
 | quakes | quakes | USGS earthquake feed |
-| rte | rtenews | RTÉ News RSS |
+| rte | rtenews | RTÉ News RSS (animated: globe intro, top stories by page) |
 | spacex | spacex | Launch Library 2 (next launch) |
 | epoch | epoc | Unix epoch clock (no data) |
 
@@ -81,7 +81,7 @@ loop still goes red if any fail. All push to **both** Tidbyts unless noted.
 | spanishword | spanishword | built-in (Spanish word of the day) |
 | lake | lake | USGS NWIS (Lake Chelan level, metres) + Open-Meteo sky; animated surface scene and dive |
 | wilde | wilde | built-in (Oscar Wilde quote, scrolls) |
-| prime | prime | built-in (random prime, Miller-Rabin) |
+| prime | prime | built-in (animated: random prime vs divisors, Ulam spiral, facts) |
 | pi | pi | built-in (digits of Pi, scrolls forever) |
 | dwlogo | dwlogo | bundled image (DW bike logo, animated: bike rolls in, DW drops on) |
 | binary | binary | built-in (8-bit binary counter to 255, fast-forwards the middle) |
