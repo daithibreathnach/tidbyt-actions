@@ -143,14 +143,24 @@ def push_frames(frames, installation_id, *, frame_ms=120, background=True, log=p
     return _push_all(_encode(frames, frame_ms), installation_id, background, log, only)
 
 
+def show(frames, installation_id, *, frame_ms=50, log=print):
+    """Push to both devices quietly; or, when PIN_FOREGROUND names one, put it on that screen now."""
+    pin = os.environ.get("PIN_FOREGROUND")
+    return push_frames(frames, installation_id, frame_ms=frame_ms, background=not pin, log=log, only=pin or None)
+
+
 def push_each(build, installation_id, *, frame_ms=120, background=True, log=print):
     """
     Location-aware push: for each configured device call build(label, lat, lon),
     which returns a still PIL image or a list of frames, and push THAT to only
     that device -- so each house shows its own location. Returns 0/1 exit code.
+    PIN_FOREGROUND works here too: only that device, on screen now.
     """
+    pin = os.environ.get("PIN_FOREGROUND")
     configured = failed = 0
     for device_id, token_env, label, lat, lon in DEVICES:
+        if pin and pin != label:
+            continue
         api_key = os.environ.get(token_env)
         if not api_key:
             log(f"  {label}: no {token_env} set - skipping")
@@ -159,7 +169,7 @@ def push_each(build, installation_id, *, frame_ms=120, background=True, log=prin
         try:
             out = build(label, lat, lon)
             frames = out if isinstance(out, list) else [out]
-            log(f"  {label} -> HTTP {_post(device_id, api_key, _encode(frames, frame_ms), installation_id, background)}")
+            log(f"  {label} -> HTTP {_post(device_id, api_key, _encode(frames, frame_ms), installation_id, background and not pin)}")
         except Exception as e:
             failed += 1
             log(f"  {label} -> ERROR: {e}")

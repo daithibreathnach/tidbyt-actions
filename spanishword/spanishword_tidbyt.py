@@ -2,8 +2,8 @@
 """
 Spanish (Español) word of the day Tidbyt display -- slot `spanishword`.
 
-Rebuilds the legacy NAS app, NAS-free: a bundled list of common Spanish words
-with English meanings, one per day (see lib.wordaday). Add pairs freely.
+A bundled list of common Spanish words with English meanings, a new one every 8 hours, shown
+as a little picture quiz over the flag (see lib.wordaday). Add pairs freely.
 """
 import os
 import sys
@@ -12,8 +12,9 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from lib import wordaday  # noqa: E402
 
 INSTALLATION_ID = "spanishword"
-LABEL = "ESPAÑOL"
-ACCENT = (230, 120, 40)   # warm Spanish amber
+LABEL = "Español"
+ACCENT = (255, 176, 60)
+FLAG = ("-", [((198, 11, 30), 1 / 4), ((255, 196, 0), 1 / 2), ((198, 11, 30), 1)])
 
 WORDS = [
     ("perro", "dog"), ("gato", "cat"), ("caballo", "horse"), ("vaca", "cow"),
@@ -37,7 +38,7 @@ WORDS = [
 
 
 def run_once(log=print):
-    return wordaday.run(INSTALLATION_ID, LABEL, ACCENT, WORDS, log=log)
+    return wordaday.run(INSTALLATION_ID, LABEL, ACCENT, FLAG, WORDS, log=log)
 
 
 if __name__ == "__main__":

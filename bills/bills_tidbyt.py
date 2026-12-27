@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """
-Utility Bills Tidbyt display -- one-shot (GitHub Actions) edition.
+Utility bills Tidbyt display -- slot `utilitybills`.
 
-Latest electricity bill total for both homes:
+The latest electricity bill for both homes, each with where its power comes from: the desert
+line from SCE, the Columbia dams for Chelan PUD. A red amount means no new bill has arrived
+for over 35 days. Amounts are drawn, never logged (the log is public).
   IW  -> SCE (Southern California Edison)
   MAN -> Chelan County PUD
 Neither utility has an API, so totals are read from the monthly "bill available"
@@ -17,70 +19,36 @@ public, so no email, password, or push token lives in the code:
 
 import os
 import sys
-import json
-import base64
 import time
 import imaplib
+import math
 import email
 import re
-import urllib.request
-from io import BytesIO
 from datetime import datetime
-from pathlib import Path
-from PIL import Image, ImageDraw, ImageFont
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from lib import web  # noqa: E402
-
-# (device_id, token_env, label) -- device_id is not secret; token from env.
-DEVICES = [
-    ("motherly-merciful-ultimate-fulmar-362", "TIDBYT_TOKEN_IW", "Indian Wells"),
-    ("unstintingly-blameless-optimistic-takin-59a", "TIDBYT_TOKEN_MANSON", "Manson"),
-]
+from lib import pixelfont as P, stage as S, tidbyt, weatherart as A  # noqa: E402
 
 INSTALLATION_ID = "utilitybills"
 STALE_DAYS = 35
-W, H = 64, 32
 
 BILLS = [
     {
-        "key": "SCE", "color": (255, 150, 40),
+        "key": "SCE", "place": "Desert", "color": (255, 170, 70),
         "gmail": 'sce@message.sce.com',
         "amt_re": r"(?:amount due|total amount due|please pay)[^$]*\$\s*([\d,]+\.\d{2})",
         "due_re": r"due (?:date|by)[:\s]*([0-9]{1,2}/[0-9]{1,2}(?:/[0-9]{2,4})?)",
     },
     {
-        "key": "PUD", "color": (96, 165, 250),
+        "key": "PUD", "place": "Manson", "color": (120, 190, 255),
         "gmail": '"Chelan County PUD bill is available"',
         "amt_re": r"amount due[:\s]*\$\s*([\d,]+\.\d{2})",
         "due_re": r"due date[:\s]*([0-9]{1,2}/[0-9]{1,2}/[0-9]{2,4})",
     },
 ]
 
-WHITE = (235, 238, 244)
-GREY  = (110, 118, 130)
-RED   = (240, 70, 60)
-
 GMAIL_USER = os.environ.get("GMAIL_USER", "")
 GMAIL_APP_PASSWORD = os.environ.get("GMAIL_APP_PASSWORD", "")
-
-_BOLD_PATHS = ("/usr/share/fonts/truetype/dejavu/DejaVuSansMono-Bold.ttf",
-               "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
-               "C:/Windows/Fonts/consolab.ttf", "C:/Windows/Fonts/arialbd.ttf")
-_font_cache = {}
-
-
-def bfont(size):
-    if size not in _font_cache:
-        f = None
-        for p in _BOLD_PATHS:
-            try:
-                f = ImageFont.truetype(p, size); break
-            except Exception:
-                continue
-        _font_cache[size] = f or ImageFont.load_default()
-    return _font_cache[size]
-
 
 def _body_text(msg):
     parts = []
@@ -150,58 +118,85 @@ def fetch_bills():
     return out
 
 
-def _amount_str(v):
-    return f"${v:,.2f}" if v is not None else "--"
+def due_text(due):
+    """'08/09/2026' -> 'due 9 Aug'."""
+    try:
+        m, d = (int(x) for x in due.split("/")[:2])
+        return f"due {d} {datetime(2000, m, 1):%b}"
+    except (AttributeError, ValueError):
+        return ""
 
 
-def render(bills):
-    img = Image.new("RGB", (W, H), (0, 0, 0))
-    d = ImageDraw.Draw(img)
-    rows = [(0, BILLS[0]), (16, BILLS[1])]
-    for y, b in rows:
-        info = bills.get(b["key"], {}) or {}
-        amt = info.get("amount")
-        age = info.get("age_days")
-        stale = amt is not None and age is not None and age > STALE_DAYS
-        d.text((2, y + 3), b["key"], font=bfont(11), fill=RED if stale else b["color"])
-        s = _amount_str(amt)
-        af = bfont(13)
-        while d.textlength(s, font=af) > W - 26 and af.size > 9:
-            af = bfont(af.size - 1)
-        col = RED if stale else (WHITE if amt is not None else GREY)
-        d.text((W - 2 - d.textlength(s, font=af), y + 2), s, font=af, fill=col)
-    d.line([(0, 15), (W, 15)], fill=(28, 32, 40))
-    return img
+def _pylons(d, f):
+    """SCE: a transmission line across the desert, current running along it."""
+    A.sky(d, 22, 32, 1)
+    A.sun(d, 5, 5, 2, f)
+    A.ridge(d, 22, 27, [(6, 8, .6), (18, 11, .7)], (150, 104, 92))
+    d.rectangle([0, 27, 21, 31], fill=(206, 168, 112))
+    for x, h in ((4, 14), (17, 17)):
+        c = (60, 64, 78)
+        d.line([x - 2, 30, x, 30 - h], fill=c)
+        d.line([x + 2, 30, x, 30 - h], fill=c)
+        for y in range(30 - h + 3, 30, 4):
+            d.line([x - 1, y, x + 1, y], fill=c)
+        d.line([x - 3, 31 - h, x + 3, 31 - h], fill=c)
+    for x in range(22):
+        y = 17 - x * .2 + 2.2 * math.sin(math.pi * ((x - 4) % 13) / 13)
+        d.point([(x, round(y))], fill=(255, 250, 150) if (x - f) % 11 < 2 else (60, 64, 78))
+
+
+def _dam(d, f):
+    """Chelan PUD: water over the dam, the turbine turning."""
+    A.sky(d, 22, 12, 1)
+    A.ridge(d, 22, 12, [(4, 8, .5), (17, 10, .6)], (74, 104, 78), 0)
+    A.water(d, 22, 9, 13, f, 1)
+    d.rectangle([0, 13, 21, 31], fill=(150, 154, 164))
+    for x in (3, 9, 15):
+        d.rectangle([x, 14, x + 3, 25], fill=(90, 170, 240))
+        for y in range(14, 26):
+            if (y - f // 2 + x) % 5 < 2:
+                d.line([x, y, x + 3, y], fill=(220, 240, 255))
+    d.rectangle([0, 26, 21, 31], fill=(40, 110, 190))
+    for x in range(22):
+        if (x * 5 + f // 3) % 4 < 2:
+            d.point([(x, 26)], fill=(230, 244, 255))
+    a = f * .22
+    d.ellipse([7, 24, 14, 31], fill=(30, 40, 60))
+    for i in range(4):
+        d.line([10.5, 27.5, 10.5 + 3 * math.cos(a + i * math.pi / 2), 27.5 + 3 * math.sin(a + i * math.pi / 2)], fill=(255, 224, 110))
+
+
+BILLS[0]["art"], BILLS[1]["art"] = _pylons, _dam
+
+
+def scene(b, info, n=88):
+    amt, age, due = info.get("amount"), info.get("age_days"), due_text(info.get("due"))
+    stale, out = amt is not None and age is not None and age > STALE_DAYS, []
+    for f in range(n):
+        img, d = S.canvas()
+        b["art"](d, f)
+        d.rectangle([22, 0, 63, 31], fill=(0, 0, 0))
+        S.prose_c(d, 0, b["place"], b["color"], 23)
+        s = "--" if amt is None else f"${amt * S.ease(f / 34):,.2f}"
+        full = "--" if amt is None else f"${amt:,.2f}"
+        if P.prose_w(full) > 40:
+            s, full = s.rsplit(".", 1)[0], full.rsplit(".", 1)[0]
+        S.tall(d, 63 - P.prose_w(s) if amt is not None else 40, 9, s, S.RED if stale else S.WHITE if amt is not None else S.DIM)
+        if stale and f % 30 < 15:
+            S.prose_c(d, 24, "old bill", S.RED, 23)
+        elif due and f > 30:                                     # "due", then the date
+            S.prose_c(d, 24, due[:3] if f < 48 else due[4:], S.AMBER, 23)
+        out.append(img)
+    return out
+
+
+def frames(bills):
+    return S.join(*(scene(b, bills.get(b["key"]) or {}) for b in BILLS))
 
 
 def demo_state():
     return {"SCE": {"amount": 142.50, "due": "08/09/2026"},
             "PUD": {"amount": 159.15, "due": "08/11/2026"}}
-
-
-def push(img, background=True):
-    buf = BytesIO()
-    img.save(buf, format="WebP", lossless=True)
-    image_b64 = base64.b64encode(buf.getvalue()).decode()
-    payload = json.dumps({"image": image_b64, "installationID": INSTALLATION_ID,
-                          "background": background}).encode()
-    results = []
-    for device_id, token_env, label in DEVICES:
-        api_key = os.environ.get(token_env)
-        if not api_key:
-            results.append((label, None, f"no {token_env} set - skipping"))
-            continue
-        try:
-            req = urllib.request.Request(
-                f"https://api.tidbyt.com/v0/devices/{device_id}/push",
-                data=payload, method="POST",
-                headers={"Authorization": f"Bearer {api_key}",
-                         "Content-Type": "application/json"})
-            with web.urlopen(req, timeout=15) as r:
-                results.append((label, r.status, None))
-        except Exception as e:
-            results.append((label, None, str(e)))
-    return results
 
 
 def run_once(log=print, demo=False):
@@ -210,9 +205,6 @@ def run_once(log=print, demo=False):
     except Exception as e:
         log(f"  bills unavailable ({e}) - skipping push")
         return 1
-    img = render(bills)
-    if os.environ.get("SAVE_PREVIEW"):
-        img.save(str(Path(__file__).parent / "preview.png"))
 
     def _fmt(k):
         info = bills.get(k) or {}
@@ -223,15 +215,8 @@ def run_once(log=print, demo=False):
             s += f"(STALE {age}d)"
         return s
 
-    log(f"[{datetime.now():%H:%M:%S}] " + " ".join(_fmt(k) for k in ("SCE", "PUD")))
-    results = push(img)
-    for label, status, err in results:
-        log(f"  {label} -> {'HTTP ' + str(status) if not err else 'ERROR: ' + err}")
-    active = [r for r in results if not (r[2] and r[2].endswith("skipping"))]
-    if not active:
-        log("No devices configured (set TIDBYT_TOKEN_IW and/or TIDBYT_TOKEN_MANSON).")
-        return 1
-    return 1 if any(r[2] and not r[2].endswith("skipping") for r in results) else 0
+    log(" ".join(_fmt(k) for k in ("SCE", "PUD")))
+    return tidbyt.show(frames(bills), INSTALLATION_ID, log=log)
 
 
 if __name__ == "__main__":

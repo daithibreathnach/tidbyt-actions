@@ -1,170 +1,117 @@
 #!/usr/bin/env python3
 """
-Stock-ticker Tidbyt display (default MSFT) -- one-shot (GitHub Actions) edition.
+Microsoft share price Tidbyt display -- slot `msftstock`.
 
-Fetches the live price + previous close from Yahoo Finance (no API key) and
-pushes a 64x32 frame to the Tidbyt devices. Price/change are GREEN when up on
-the day and RED when down.
-
-Migrated from the NAS loop version: no --loop (cron is the loop), and the
-per-device push tokens come from ENVIRONMENT VARIABLES (GitHub Secrets), never
-from source. Stateless -- nothing cached between runs.
+Scene 1: the four-pane window, the price, and the latest trading day's line against the
+previous close (dotted). Scene 2: the last five trading days. When the market is shut it says
+so, with the day the price is from, so a weekend price doesn't look stuck.
+Data: Yahoo Finance chart feed, one request, no key. Stateless.
 """
-
+import datetime as dt
+import json
 import os
 import sys
-import json
-import base64
+import time
 import urllib.request
-from io import BytesIO
-from datetime import datetime
-from pathlib import Path
-from PIL import Image, ImageDraw, ImageFont
+from zoneinfo import ZoneInfo
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from lib import web  # noqa: E402
+from lib import pixelfont as P, stage as S, tidbyt, web  # noqa: E402
 
-# (device_id, token_env, label) -- device_id is not secret; the push token is
-# read from the named env var. A device with no token set is skipped.
-DEVICES = [
-    ("motherly-merciful-ultimate-fulmar-362", "TIDBYT_TOKEN_IW", "Indian Wells"),
-    ("unstintingly-blameless-optimistic-takin-59a", "TIDBYT_TOKEN_MANSON", "Manson"),
-]
-
-TICKER            = "MSFT"
-INSTALLATION_ID   = "msftstock"
-W, H = 64, 32
-
-WHITE = (228, 235, 248)
-GREY  = (120, 130, 150)
-GREEN = (34, 214, 94)
-RED   = (255, 64, 72)
-
-_BOLD_PATHS = ("/usr/share/fonts/truetype/dejavu/DejaVuSansMono-Bold.ttf",
-               "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
-               "C:/Windows/Fonts/consolab.ttf", "C:/Windows/Fonts/arialbd.ttf",
-               "C:/Windows/Fonts/consola.ttf")
-_font_cache = {}
+TICKER = "MSFT"
+INSTALLATION_ID = "msftstock"
+NEW_YORK = ZoneInfo("America/New_York")
+PANES = [(0, 0, (242, 80, 34)), (6, 0, (127, 186, 0)), (0, 6, (0, 164, 239)), (6, 6, (255, 185, 0))]
 
 
-def bfont(size):
-    if size not in _font_cache:
-        f = None
-        for p in _BOLD_PATHS:
-            try:
-                f = ImageFont.truetype(p, size); break
-            except Exception:
-                continue
-        _font_cache[size] = f or ImageFont.load_default()
-    return _font_cache[size]
+def get_quote(ticker=TICKER):
+    url = f"https://query1.finance.yahoo.com/v8/finance/chart/{ticker}?interval=15m&range=5d"
+    with web.urlopen(urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"}), timeout=15) as r:
+        return parse(json.load(r)["chart"]["result"][0], time.time())
 
 
-def fit_font(draw, text, max_w, sizes):
-    for sz in sizes:
-        f = bfont(sz)
-        if draw.textlength(text, font=f) <= max_w:
-            return f
-    return bfont(sizes[-1])
+def parse(res, now):
+    m, days = res["meta"], {}
+    for t, c in zip(res["timestamp"], res["indicators"]["quote"][0]["close"]):
+        if c is not None:
+            days.setdefault(dt.datetime.fromtimestamp(t, NEW_YORK).date(), []).append(c)
+    dates = sorted(days)
+    last, price = dates[-1], m["regularMarketPrice"]
+    prev = m.get("previousClose") or (days[dates[-2]][-1] if len(dates) > 1 else m["chartPreviousClose"])
+    reg = (m.get("currentTradingPeriod") or {}).get("regular") or {}
+    fresh = now - m.get("regularMarketTime", 0) < 1800
+    return {"price": price, "prev": prev, "today": [prev] + days[last] + [price], "last": last,
+            "week": [days[x] for x in dates], "before": m.get("chartPreviousClose") or days[dates[0]][0],
+            "open": reg.get("start", 0) <= now < reg.get("end", 0) and fresh}
 
 
-def get_quote(ticker):
-    url = ("https://query1.finance.yahoo.com/v8/finance/chart/%s"
-           "?interval=1d&range=1d" % ticker)
-    req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
-    with web.urlopen(req, timeout=15) as r:
-        d = json.loads(r.read().decode())
-    m = d["chart"]["result"][0]["meta"]
-    price = m.get("regularMarketPrice")
-    prev = m.get("chartPreviousClose") or m.get("previousClose")
-    return price, prev
+def _logo(d, x, y, f):
+    for i, (dx, dy, col) in enumerate(PANES):
+        q = S.ease((f - i * 4) / 10)
+        w = round(4 * q)
+        if q > 0:
+            d.rectangle([x + dx + 2 - w // 2, y + dy, x + dx + 2 - w // 2 + w, y + dy + 4], fill=col)
 
 
-def _arrow(d, x, y, up, color):
-    if up:
-        d.polygon([(x, y + 6), (x + 7, y + 6), (x + 3, y)], fill=color)
-    else:
-        d.polygon([(x, y), (x + 7, y), (x + 3, y + 6)], fill=color)
+def scene_day(q, n=96):
+    up = q["price"] >= q["prev"]
+    col, pct = S.GREEN if up else S.RED, (q["price"] / q["prev"] - 1) * 100
+    out = []
+    for f in range(n):
+        img, d = S.canvas()
+        k = S.ease((f - 6) / 40)
+        _logo(d, 1, 2, f)
+        S.prose_r(d, 1, f"{q['today'][round(k * (len(q['today']) - 1))]:,.2f}", S.WHITE, 62)
+        t = f"{abs(pct):.2f}%"
+        if k == 1:
+            S.prose_r(d, 10, t, col, 62)
+            S.arrow(d, 62 - P.prose_w(t) - 7, 12 + (f // 6 % 2) * (-1 if up else 1), up, col)
+        else:
+            S.text_r(d, 10, TICKER, S.DIM, 62)
+        S.plot(d, q["today"], (0, 19, 63, 31), k, col, f, q["prev"])
+        out.append(img)
+    return out
 
 
-def render(ticker, price, prev):
-    img = Image.new("RGB", (W, H), (0, 0, 0))
-    d = ImageDraw.Draw(img)
-
-    if price is None or prev is None:
-        d.text((1, 11), ticker, font=bfont(11), fill=WHITE)
-        d.text((1, 0), "no data", font=bfont(7), fill=GREY)
-        return img
-
-    up = price >= prev
-    col = GREEN if up else RED
-    chg = price - prev
-    pct = (chg / prev * 100) if prev else 0.0
-
-    # Row 1: ticker (white) + up/down arrow (green/red)
-    d.text((1, 0), ticker, font=bfont(10), fill=WHITE)
-    _arrow(d, W - 9, 2, up, col)
-
-    # Row 2: big price, colored
-    pstr = f"{price:,.2f}"
-    pf = fit_font(d, pstr, W - 3, (15, 14, 13, 12, 11))
-    d.text((1, 10), pstr, font=pf, fill=col)
-
-    # Row 3: $ change (left) + percent (right), small, colored
-    cf = bfont(9)
-    chg_s = "%+.2f" % chg
-    pct_s = "%+.2f%%" % pct
-    d.text((1, 23), chg_s, font=cf, fill=col)
-    pw = d.textlength(pct_s, font=cf)
-    d.text((W - 1 - pw, 23), pct_s, font=cf, fill=col)
-
-    return img
-
-
-def push(img, background=True):
-    buf = BytesIO()
-    img.save(buf, format="WebP", lossless=True)
-    image_b64 = base64.b64encode(buf.getvalue()).decode()
-    payload = json.dumps({"image": image_b64, "installationID": INSTALLATION_ID,
-                          "background": background}).encode()
-    results = []
-    for device_id, token_env, label in DEVICES:
-        api_key = os.environ.get(token_env)
-        if not api_key:
-            results.append((label, None, f"no {token_env} set - skipping"))
-            continue
-        try:
-            req = urllib.request.Request(
-                "https://api.tidbyt.com/v0/devices/%s/push" % device_id,
-                data=payload, method="POST",
-                headers={"Authorization": "Bearer %s" % api_key,
-                         "Content-Type": "application/json"})
-            with web.urlopen(req, timeout=15) as r:
-                results.append((label, r.status, None))
-        except Exception as e:
-            results.append((label, None, str(e)))
-    return results
+def scene_week(q, n=80):
+    first = q["before"]
+    vals, marks = [first], []
+    for day in q["week"]:
+        marks.append(len(vals))
+        vals += day
+    vals.append(q["price"])
+    up = q["price"] >= first
+    col, pct = S.GREEN if up else S.RED, (q["price"] / first - 1) * 100
+    tag = f"{q['last']:%a} close"
+    out = []
+    for f in range(n):
+        img, d = S.canvas()
+        k = S.ease(f / 34)
+        P.prose(d, 1, 1, f"{len(q['week'])} days", S.DIM)
+        t = f"{pct:+.1f}%"
+        S.prose_r(d, 1, t, col, 62)
+        if q["open"]:
+            d.ellipse([1, 12, 4, 15], fill=S.GREEN if f % 20 < 12 else (20, 80, 45))
+            P.prose(d, 7, 10, "OPEN NOW", S.GREEN)
+        else:
+            P.prose(d, 1, 10, tag, S.AMBER)
+        for m in marks[1:]:
+            x = round(m / (len(vals) - 1) * 63)
+            d.line([x, 19, x, 31], fill=(34, 38, 50))
+        S.plot(d, vals, (0, 19, 63, 31), k, col, f)
+        out.append(img)
+    return out
 
 
 def run_once(log=print):
     try:
-        price, prev = get_quote(TICKER)
+        q = get_quote()
     except Exception as e:
-        log("  quote fetch failed (%s) - skipping push" % e)
+        log(f"  quote fetch failed ({e}) - skipping push")
         return 1
-    img = render(TICKER, price, prev)
-    if os.environ.get("SAVE_PREVIEW"):
-        img.save(str(Path(__file__).parent / "preview.png"))
-    arrow = "UP" if (price is not None and prev is not None and price >= prev) else "DOWN"
-    log("[%s] %s %.2f (%s)" % (datetime.now().strftime("%H:%M:%S"), TICKER,
-                               price if price else 0, arrow))
-    results = push(img)
-    for label, status, err in results:
-        log("  %s -> %s" % (label, ("HTTP " + str(status)) if not err else "ERROR: " + err))
-    active = [r for r in results if not (r[2] and r[2].endswith("skipping"))]
-    if not active:
-        log("No devices configured (set TIDBYT_TOKEN_IW and/or TIDBYT_TOKEN_MANSON).")
-        return 1
-    return 1 if any(r[2] and not r[2].endswith("skipping") for r in results) else 0
+    log(f"{TICKER} {q['price']:.2f} ({'UP' if q['price'] >= q['prev'] else 'DOWN'}), market "
+        f"{'open' if q['open'] else 'shut'}, last traded {q['last']}")
+    return tidbyt.show(S.join(scene_day(q), scene_week(q)), INSTALLATION_ID, log=log)
 
 
 if __name__ == "__main__":

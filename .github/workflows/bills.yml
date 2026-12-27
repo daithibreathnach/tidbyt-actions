@@ -4,7 +4,12 @@ name: bills
 # Tidbyts. Bills are monthly but arrive on drifting days, so check weekly to
 # catch each new bill within ~7d. Stateless. workflow_dispatch to refresh now.
 on:
-  workflow_dispatch: {}
+  workflow_dispatch:
+    inputs:
+      pin:
+        description: "Device label to show on now (e.g. 'Indian Wells'); blank = normal background push to both"
+        required: false
+        default: ""
 
 concurrency:
   group: bills
@@ -29,4 +34,5 @@ jobs:
           GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
           TIDBYT_TOKEN_IW: ${{ secrets.TIDBYT_TOKEN_IW }}
           TIDBYT_TOKEN_MANSON: ${{ secrets.TIDBYT_TOKEN_MANSON }}
+          PIN_FOREGROUND: ${{ github.event.inputs.pin }}
         run: python bills/bills_tidbyt.py

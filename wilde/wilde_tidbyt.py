@@ -2,25 +2,23 @@
 """
 Oscar Wilde quote-of-the-day Tidbyt display -- slot `wilde`.
 
-Shows one accurate Wilde epigram in a large font, scrolling UP the 64x32 display,
-with a "-- WILDE" in green-carnation green at the end. The quote rotates once a day
-by Pacific date, so both houses show the same line. No API / HA / tailnet.
+The curtain goes up, the quote is spoken a page at a time in the footlights, and Oscar takes
+his bow with a green carnation in his buttonhole. The quote changes once a day by Pacific
+date, so both houses show the same line. Built in: no API.
 """
+import math
 import os
 import sys
 from datetime import datetime
 from zoneinfo import ZoneInfo
-from PIL import Image, ImageDraw
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from lib import tidbyt  # noqa: E402
+from lib import pixelfont as P, stage as S, tidbyt, weatherart as A  # noqa: E402
 
 INSTALLATION_ID = "wilde"
 PACIFIC = ZoneInfo("America/Los_Angeles")
-
-QUOTE = (236, 220, 165)        # warm cream
-GREEN = (0, 175, 95)           # the green carnation
-AUTHOR = "\u2014 WILDE"
+CREAM, CARNATION = (250, 236, 196), (60, 214, 120)
+VELVET = (150, 16, 32)
 
 # Accurate Wilde epigrams, kept short enough to read on a 64x32 panel.
 QUOTES = [
@@ -64,69 +62,87 @@ def pick(day=None):
     return QUOTES[day.toordinal() % len(QUOTES)]
 
 
-def _wrap(d, text, f, max_w):
-    lines, cur = [], ""
-    for w in text.split():
-        t = (cur + " " + w).strip()
-        if not cur or d.textlength(t, font=f) <= max_w:
-            cur = t
-        else:
-            lines.append(cur)
-            cur = w
-    if cur:
-        lines.append(cur)
-    return lines
+def _curtain(d, gap, f):
+    """Two velvet halves with `gap` pixels open between them."""
+    for x in range(64):
+        if abs(x - 31.5) >= gap / 2:
+            fold = .5 + .5 * math.sin((x + (gap / 2 if x > 31 else -gap / 2)) * .9)
+            d.line([x, 0, x, 31], fill=A.mix((70, 4, 14), VELVET, fold))
+            d.point([(x, 30 - (x % 2))], fill=(226, 176, 60))
+    if gap < 60:
+        for x in range(64):
+            d.line([x, 0, x, 1 + round(1.4 + 1.4 * math.cos(x * .39))], fill=(120, 10, 24))
 
 
-SIZE = 11          # large, readable quote font
-HOLD = 7           # frames to pause at top and bottom
-FRAME_MS = 110     # per-frame duration
+def _stage(d, f):
+    for y in range(32):                                          # footlights glowing from below
+        d.line([0, y, 63, y], fill=A.mix((4, 2, 8), (54, 26, 18), max(0, y - 12) / 20))
+
+
+def _oscar(d, x, y, f):
+    """Head and shoulders, 22 x 27."""
+    hair, face, coat = (74, 44, 30), (240, 202, 172), (40, 34, 58)
+    d.ellipse([x + 3, y, x + 18, y + 14], fill=hair)
+    d.rectangle([x + 3, y + 7, x + 5, y + 15], fill=hair)
+    d.rectangle([x + 16, y + 7, x + 18, y + 15], fill=hair)
+    d.ellipse([x + 6, y + 3, x + 15, y + 17], fill=face)
+    d.polygon([(x + 6, y + 6), (x + 10, y + 2), (x + 15, y + 6), (x + 11, y + 4)], fill=hair)
+    blink = f % 50 < 3
+    for ex in (x + 8, x + 12):
+        d.line([ex, y + 8, ex + 1, y + 8], fill=(150, 110, 90) if blink else (40, 40, 60))
+        d.line([ex, y + 7, ex + 1, y + 7], fill=hair)
+    d.line([x + 10, y + 9, x + 10, y + 11], fill=(214, 168, 140))
+    d.line([x + 9, y + 14, x + 12, y + 14], fill=(196, 80, 84))
+    d.point([(x + 13, y + 13)], fill=(196, 80, 84))              # half a smile
+    d.polygon([(x, y + 27), (x + 2, y + 19), (x + 8, y + 17), (x + 13, y + 17), (x + 19, y + 19), (x + 21, y + 27)], fill=coat)
+    d.polygon([(x + 8, y + 17), (x + 13, y + 17), (x + 10, y + 24)], fill=(236, 236, 240))
+    d.polygon([(x + 8, y + 18), (x + 13, y + 20), (x + 13, y + 18), (x + 8, y + 20)], fill=(120, 60, 150))
+    g = CARNATION if f % 16 < 11 else (170, 255, 200)
+    d.point([(x + 16, y + 20), (x + 15, y + 21), (x + 16, y + 21), (x + 17, y + 21), (x + 16, y + 22), (x + 15, y + 20), (x + 17, y + 22)], fill=g)
 
 
 def frames(quote):
-    """A list of 64x32 frames that scroll the quote (large font) up the panel."""
-    f = tidbyt.font(SIZE)
-    af = tidbyt.font(7)
-    lh = SIZE + 3
-
-    measure = ImageDraw.Draw(Image.new("RGB", (tidbyt.W, tidbyt.H)))
-    lines = _wrap(measure, quote, f, tidbyt.W - 2)
-
-    top_pad, gap, author_h, bot_pad = 3, 5, 10, 3
-    tall_h = max(tidbyt.H, top_pad + len(lines) * lh + gap + author_h + bot_pad)
-    tall = Image.new("RGB", (tidbyt.W, tall_h), (0, 0, 0))
-    d = ImageDraw.Draw(tall)
-
-    y = top_pad
-    for l in lines:
-        w = d.textlength(l, font=f)
-        d.text(((tidbyt.W - w) // 2, y), l, font=f, fill=QUOTE)
-        y += lh
-    y += gap
-    aw = d.textlength(AUTHOR, font=af)
-    d.text((tidbyt.W - 1 - aw, y), AUTHOR, font=af, fill=GREEN)
-
-    max_off = tall_h - tidbyt.H
-    if max_off <= 0:
-        return [tall.crop((0, 0, tidbyt.W, tidbyt.H))]
-
-    out = [tall.crop((0, 0, tidbyt.W, tidbyt.H))] * HOLD
-    off = 0
-    while off < max_off:
-        off = min(off + 1, max_off)
-        out.append(tall.crop((0, off, tidbyt.W, off + tidbyt.H)))
-    out += [tall.crop((0, max_off, tidbyt.W, max_off + tidbyt.H))] * HOLD
+    lines = S.wrap(quote, 62)
+    pages = max(1, math.ceil(len(lines) / 4))                    # four lines a page, shared out evenly
+    size, extra = divmod(len(lines), pages)
+    groups, at = [], 0
+    for i in range(pages):
+        groups.append(lines[at:at + size + (i < extra)])
+        at += size + (i < extra)
+    talk = 184 - 16 - 34                                         # what the curtain and the bow leave
+    share = [max(1, sum(map(len, g))) for g in groups]
+    out = []
+    for i, g in enumerate(groups):
+        n = round(talk * (.35 / pages + .65 * share[i] / sum(share)))
+        y0 = (32 - 8 * len(g)) // 2
+        for f in range(n + (16 if i == 0 else 0)):
+            img, d = S.canvas()
+            _stage(d, f)
+            t = f - (16 if i == 0 else 0)
+            left = max(0, round(t * share[i] / max(1, n * .42)))
+            for j, s in enumerate(g):
+                x = (64 - P.prose_w(s)) // 2
+                if left > 0:
+                    P.prose(d, x, y0 + j * 8, s[:left], CREAM)
+                left -= len(s)
+            if i == 0 and f < 18:
+                _curtain(d, 66 * S.ease(f / 17), f)
+            out.append(img)
+    for f in range(34):
+        img, d = S.canvas()
+        _stage(d, f)
+        bow = round(1.5 * math.sin(math.pi * min(1, f / 14)))
+        _oscar(d, 1, 5 + bow, f)
+        P.prose(d, 27, 6, "Oscar", CREAM)
+        P.prose(d, 27, 16, "Wilde", CARNATION)
+        out.append(img)
     return out
 
 
 def run_once(log=print):
     q = pick()
     log(f"wilde: {q}")
-    fr = frames(q)
-    if os.environ.get("SAVE_PREVIEW"):
-        for i, im in enumerate(fr):
-            im.save(f"frame_{i:03d}.png")
-    return tidbyt.push_frames(fr, INSTALLATION_ID, frame_ms=FRAME_MS, log=log)
+    return tidbyt.show(frames(q), INSTALLATION_ID, log=log)
 
 
 if __name__ == "__main__":

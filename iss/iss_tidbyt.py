@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """
-ISS Visible Pass Tidbyt Display -- one-shot (GitHub Actions) edition.
+ISS visible pass Tidbyt display -- slot `iss`. Each house gets its own passes.
 
-Shows the next NAKED-EYE visible pass of the ISS over each house: local time,
-ground track, peak elevation, and a countdown. Passes are computed LOCALLY with
-skyfield from Celestrak TLEs -- no API key, no rate limit.
+Scene 1: the station over the turning Earth, with when the next NAKED-EYE pass starts.
+Scene 2: that pass from the house: where it rises, how high it climbs, where it sets.
+Passes are computed LOCALLY with skyfield from Celestrak TLEs -- no API key, no rate limit.
 
 Differences from the NAS loop version this was migrated from:
   * No --loop / single-instance guard. Runs once and exits; the GitHub Actions
@@ -25,29 +25,23 @@ failed run is visible in the Actions UI).
 import os
 import sys
 import json
-import base64
+import math
 import time
 import urllib.request
-from io import BytesIO
 from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 from pathlib import Path
-from PIL import Image, ImageDraw, ImageFont
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from lib import web  # noqa: E402
+from lib import pixelfont as P, stage as S, tidbyt, weatherart as A, web  # noqa: E402
 from skyfield.api import Loader, wgs84, EarthSatellite
 
 # -- Sites -------------------------------------------------------------------
-# device_id and geo are NOT secret and stay in source. The per-device push
-# token is read from the named environment variable (a GitHub Secret).
-# (device_id, token_env, label, lat, lon, altitude_m, timezone)
-SITES = [
-    ("motherly-merciful-ultimate-fulmar-362", "TIDBYT_TOKEN_IW",
-     "Indian Wells", 33.72, -116.34, 130, "America/Los_Angeles"),
-    ("unstintingly-blameless-optimistic-takin-59a", "TIDBYT_TOKEN_MANSON",
-     "Manson", 47.89, -120.16, 360, "America/Los_Angeles"),
-]
+# label -> (altitude_m, timezone, landscape); the rest comes from tidbyt.DEVICES.
+SITES = {
+    "Indian Wells": (130, "America/Los_Angeles", A.desert),
+    "Manson": (360, "America/Los_Angeles", A.manson),
+}
 
 TLE_URL          = "https://celestrak.org/NORAD/elements/gp.php?CATNR=25544&FORMAT=TLE"
 TLE_MAX_AGE_SEC  = 12 * 3600
@@ -56,26 +50,13 @@ MIN_ELEVATION    = 10.0
 SUN_MAX_ALT      = -6.0
 RECOMPUTE_SEC    = 6 * 3600
 SOON_SEC         = 60 * 60
-DAY_SEC          = 24 * 3600
 INSTALLATION_ID  = "iss"
-W, H = 64, 32
 
 STATE = Path(os.environ.get("ISS_STATE_DIR", Path(__file__).parent / ".state"))
 STATE.mkdir(parents=True, exist_ok=True)
 TLE_PATH = STATE / "iss_tle.json"
 
-BLUE_BRIGHT = (124, 196, 255)
-YELLOW      = (255, 214, 10)
-WHITE       = (228, 235, 248)
-DIM         = (120, 128, 140)
-BLUE        = (59, 130, 246)
-
 UA = {"User-Agent": "iss-tidbyt/2.0 (personal use)"}
-
-_BOLD_PATHS = ("/usr/share/fonts/truetype/dejavu/DejaVuSansMono-Bold.ttf",
-               "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
-               "C:/Windows/Fonts/consolab.ttf", "C:/Windows/Fonts/arialbd.ttf")
-_font_cache = {}
 
 _loader = Loader(str(STATE), verbose=False)
 _ts = _loader.timescale()
@@ -87,26 +68,6 @@ def ephemeris():
     if _eph is None:
         _eph = _loader("de421.bsp")   # ~17 MB; downloads into STATE once
     return _eph
-
-
-def bfont(size):
-    if size not in _font_cache:
-        f = None
-        for p in _BOLD_PATHS:
-            try:
-                f = ImageFont.truetype(p, size); break
-            except Exception:
-                continue
-        _font_cache[size] = f or ImageFont.load_default()
-    return _font_cache[size]
-
-
-def fit_font(draw, text, max_w, sizes):
-    for sz in sizes:
-        f = bfont(sz)
-        if draw.textlength(text, font=f) <= max_w:
-            return f
-    return bfont(sizes[-1])
 
 
 def compass(bearing):
@@ -227,101 +188,127 @@ def fmt_countdown(secs):
     return f"{s}s"
 
 
-def render(p, is_live, tzname):
-    img = Image.new("RGB", (W, H), (0, 0, 0))
-    d = ImageDraw.Draw(img)
-    if p is None:
-        t = "NO PASSES"
-        f = fit_font(d, t, W - 2, (10, 9, 8, 7))
-        d.text(((W - d.textlength(t, font=f)) / 2, 6), t, font=f, fill=DIM)
-        sub = f"next {SEARCH_DAYS}d"
-        sf = fit_font(d, sub, W - 2, (8, 7, 6))
-        d.text(((W - d.textlength(sub, font=sf)) / 2, 18), sub, font=sf, fill=BLUE)
-        return img
-
-    now = time.time()
-    until = p.get("startUTC", 0) - now
+def when(p, live, tzname):
+    """(line 1, line 2, colour) for the next pass."""
+    start, now = p["startUTC"], time.time()
+    if live:
+        return "NOW", "look up!", (255, 224, 80)
+    if start - now <= SOON_SEC:
+        return "in", fmt_countdown(start - now), (255, 224, 80)
     tz = ZoneInfo(tzname)
-    accent = YELLOW if (is_live or until <= SOON_SEC) else BLUE_BRIGHT
-
-    d.text((2, -1), "ISS NOW" if is_live else "ISS", font=bfont(9), fill=accent)
-    el = p.get("maxEl")
-    if el is not None:
-        es = f"{round(float(el))}\N{DEGREE SIGN}"
-        d.text((W - 2 - d.textlength(es, font=bfont(9)), -1), es, font=bfont(9), fill=DIM)
-
-    if is_live:
-        hero = "OVERHEAD"
-    elif until <= SOON_SEC or until >= DAY_SEC:
-        hero = fmt_countdown(until)
-    else:
-        local = datetime.fromtimestamp(p["startUTC"], tz)
-        hero = local.strftime("%I:%M%p").lstrip("0").replace("AM", "A").replace("PM", "P")
-    hf = fit_font(d, hero, W - 4, (15, 14, 13, 12, 11, 10, 9))
-    d.text(((W - d.textlength(hero, font=hf)) / 2, 10), hero, font=hf, fill=WHITE)
-
-    start = (p.get("startAzCompass") or "").strip()
-    end = (p.get("endAzCompass") or "").strip()
-    path = f"{start}-{end}" if start and end else (start or end)
-    if not is_live and until > SOON_SEC:
-        begins = datetime.fromtimestamp(p["startUTC"], tz)
-        if begins.date() != datetime.now(tz).date():
-            day = begins.strftime("%a").upper()
-            path = f"{day} {path}" if path else day
-    if path:
-        pf = fit_font(d, path, W - 2, (9, 8, 7, 6))
-        d.text(((W - d.textlength(path, font=pf)) / 2, 22), path, font=pf, fill=accent)
-    return img
+    t, today = datetime.fromtimestamp(start, tz), datetime.now(tz).date()
+    days = (t.date() - today).days
+    day = "Today" if days == 0 else f"{t:%a}" if days < 7 else f"{t.day} {t:%b}"
+    return day, f"{t.hour % 12 or 12}:{t:%M}{'am' if t.hour < 12 else 'pm'}", (130, 205, 255)
 
 
-def push(img, device_id, api_key):
-    buf = BytesIO()
-    img.save(buf, format="WebP", lossless=True)
-    payload = json.dumps({
-        "image": base64.b64encode(buf.getvalue()).decode(),
-        "installationID": INSTALLATION_ID,
-        "background": True,
-    }).encode()
-    req = urllib.request.Request(
-        f"https://api.tidbyt.com/v0/devices/{device_id}/push",
-        data=payload, method="POST",
-        headers={"Authorization": f"Bearer {api_key}",
-                 "Content-Type": "application/json"})
-    with web.urlopen(req, timeout=15) as r:
-        return r.status
+def _station(d, x, y, f):
+    """27 x 15: truss, four pairs of solar wings, the modules in the middle."""
+    gold = A.mix((214, 140, 40), (255, 226, 130), .5 + .5 * math.sin(f * .09))
+    for px in (0, 5, 19, 24):
+        for py in (0, 9):
+            d.rectangle([x + px, y + py, x + px + 2, y + py + 5], fill=gold)
+            d.line([x + px + 1, y + py, x + px + 1, y + py + 5], fill=A.mix(gold, (60, 30, 10), .55))
+    d.line([x, y + 7, x + 26, y + 7], fill=(196, 202, 214))
+    d.rectangle([x + 12, y + 3, x + 14, y + 12], fill=(238, 240, 246))
+    d.line([x + 14, y + 3, x + 14, y + 12], fill=(160, 166, 180))
+    d.rectangle([x + 10, y + 5, x + 16, y + 6], fill=(220, 224, 232))
+    d.line([x + 9, y + 9, x + 9, y + 11], fill=(236, 236, 240))
+    d.line([x + 17, y + 9, x + 17, y + 11], fill=(236, 236, 240))
+    if f % 24 < 3:
+        d.point([(x + 13, y + 13)], fill=(255, 60, 60))
+
+
+def scene_station(p, live, tzname, n=84):
+    top, line, col = when(p, live, tzname)
+    out = []
+    for f in range(n):
+        img, d = S.canvas((2, 3, 12))
+        A.stars(d, 64, 22, f, 0, 20)
+        for x in range(64):                                      # the Earth turning underneath
+            y = 27 - round(4 * math.sin(math.pi * (x + 4) / 72))
+            for yy in range(y, 32):
+                land = math.sin((x + f * .35) * .19 + yy * .5) + math.sin((x + f * .35) * .07 - yy) > .75
+                cloud = math.sin((x + f * .45) * .31 + yy * 1.7) > .86
+                d.point([(x, yy)], fill=(214, 226, 240) if cloud else (44, 122, 74) if land else (22, 70, 156))
+            d.point([(x, y - 1)], fill=(110, 190, 255))
+        k = S.ease(f / 30)
+        _station(d, round(66 - 31 * k + math.sin(f * .05) * 1.2), round(3 + math.sin(f * .07) * 1.2), f)
+        S.outlined(d, 1, 0, "ISS", S.WHITE, (2, 3, 12), P.text)
+        if f > 14:
+            S.outlined(d, 1, 9, top, col, (2, 3, 12))
+        if f > 20:
+            S.outlined(d, 1, 18, line, col if not live or f % 12 < 8 else S.WHITE, (2, 3, 12))
+        out.append(img)
+    return out
+
+
+def scene_pass(p, live, land, n=96):
+    el, s = float(p.get("maxEl") or 0), {"light": 0, "temp": 5, "snowy": False, "wind": 4}
+    peak = 6 + 12 * min(1, el / 90)
+    mins = max(1, round((p["endUTC"] - p["startUTC"]) / 60))
+    a, b = p.get("startAzCompass") or "", p.get("endAzCompass") or ""
+    arc = lambda k: (4 + 55 * k, 22 - peak * math.sin(math.pi * k))
+    out = []
+    for f in range(n):
+        img, d = S.canvas()
+        A.sky(d, 64, 32, 0)
+        A.stars(d, 64, 20, f, 0, 18)
+        land(d, 64, 32, f, s)
+        for i in range(0, 41, 2):
+            d.point([tuple(map(round, arc(i / 40)))], fill=(70, 86, 130))
+        k = min(1, max(0, f - 6) / 66)
+        for i in range(10):                                      # the fading trail, then the station
+            q = k - i * .018
+            if 0 < q:
+                d.point([tuple(map(round, arc(q)))], fill=A.mix((255, 250, 210), (40, 50, 90), i / 10))
+        x, y = map(round, arc(k))
+        d.point([(x, y), (x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1)], fill=(255, 250, 210))
+        S.outlined(d, 1, 24, a, (120, 230, 160))
+        S.outlined(d, 63 - P.prose_w(b), 24, b, (255, 150, 120))
+        if f < n // 2:
+            t = f"{el:.0f}"
+            w = P.prose_w(t + " high") + 4
+            x = (64 - w) // 2
+            S.outlined(d, x, 24, t, S.WHITE)
+            P.degree(d, x + P.prose_w(t) + 1, 24, S.WHITE)
+            S.outlined(d, x + P.prose_w(t) + 7, 24, "high", S.WHITE)
+        else:
+            t = f"{mins} min"
+            S.outlined(d, (64 - P.prose_w(t)) // 2, 24, t, S.WHITE)
+        out.append(img)
+    return out
+
+
+def scene_none(n=100):
+    out = []
+    for f in range(n):
+        img, d = S.canvas((2, 3, 12))
+        A.stars(d, 64, 32, f, 0, 26)
+        _station(d, round(70 - f), 12, f)
+        S.outlined(d, 1, 0, "No passes", S.DIM, (2, 3, 12))
+        S.outlined(d, 1, 25, f"for {SEARCH_DAYS} days", S.DIM, (2, 3, 12))
+        out.append(img)
+    return out
+
+
+def frames(p, live, tzname, land):
+    return S.join(scene_station(p, live, tzname), scene_pass(p, live, land)) if p else scene_none()
 
 
 def run_once(log=print):
-    stamp = f"[{datetime.now(timezone.utc):%H:%M:%S}]"
-    configured = failed = 0
-    for device_id, token_env, label, lat, lon, alt, tzname in SITES:
-        api_key = os.environ.get(token_env)
-        if not api_key:
-            log(f"{stamp} {label}: no {token_env} set - skipping")
-            continue
-        configured += 1
-        passes = get_passes(label, lat, lon, alt, log)
-        p, is_live = pick(passes)
-        img = render(p, is_live, tzname)
-        if os.environ.get("ISS_SAVE_PREVIEW"):
-            img.save(str(STATE / f"preview_{label.split()[0].lower()}.png"))
+    def build(label, lat, lon):
+        alt, tzname, land = SITES[label]
+        p, live = pick(get_passes(label, lat, lon, alt, log))
         if p is None:
-            log(f"{stamp} {label}: no visible passes in {SEARCH_DAYS}d")
+            log(f"{label}: no visible passes in {SEARCH_DAYS}d")
         else:
             local = datetime.fromtimestamp(p["startUTC"], ZoneInfo(tzname))
-            log(f"{stamp} {label}: {'LIVE' if is_live else local.strftime('%a %d %b %I:%M%p')} "
-                f"{p.get('startAzCompass')}-{p.get('endAzCompass')} "
-                f"{round(float(p.get('maxEl') or 0))}deg "
+            log(f"{label}: {'LIVE' if live else local.strftime('%a %d %b %I:%M%p')} "
+                f"{p.get('startAzCompass')}-{p.get('endAzCompass')} {round(float(p.get('maxEl') or 0))}deg "
                 f"(in {fmt_countdown(p['startUTC'] - time.time())})")
-        try:
-            log(f"  {label} -> HTTP {push(img, device_id, api_key)}")
-        except Exception as e:
-            failed += 1
-            log(f"  {label} -> ERROR: {e}")
-    if configured == 0:
-        log("No sites configured (set TIDBYT_TOKEN_IW and/or TIDBYT_TOKEN_MANSON).")
-        return 1
-    return 1 if failed else 0
+        return frames(p, live, tzname, land)
+    return tidbyt.push_each(build, INSTALLATION_ID, frame_ms=S.FRAME_MS, log=log)
 
 
 if __name__ == "__main__":

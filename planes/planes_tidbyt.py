@@ -1,229 +1,175 @@
 #!/usr/bin/env python3
 """
-Planes Overhead Tidbyt Display -- one-shot (GitHub Actions) edition.
+Planes overhead Tidbyt display -- slot `planes`. Each house sees its own sky.
 
-Shows the nearest aircraft to each house: callsign, altitude, type, distance
-and bearing. Data from adsb.lol (free, no API key).
-
-Unlike the other Tidbyt apps, this renders a DIFFERENT frame per device -
-each display shows the sky above its own house.
-
-Differences from the NAS loop version this was migrated from:
-  * No --loop / single-instance guard. Runs once and exits; the GitHub Actions
-    cron schedule is the loop now.
-  * Per-device push tokens come from ENVIRONMENT VARIABLES (GitHub Secrets),
-    never from source. A site with no token set is skipped, so you can start
-    with one device and add the other later.
-  * Stateless -- nothing cached between runs.
-
-Exit status: 0 if every configured site pushed OK, 1 if any push failed or no
-site is configured (so a failed run is visible in the Actions UI).
+Scene 1: a radar sweep with every aircraft within 56 km at its true bearing and distance.
+Scene 2: the nearest one: flight, airline or type, height, distance and direction from the
+house, flying the way it is really heading, climbing or descending.
+Data: adsb.lol (free, no key). Metric throughout.
 """
-
+import json
+import math
 import os
 import sys
-import json
-import base64
 import urllib.request
-from io import BytesIO
-from datetime import datetime
-from pathlib import Path
-from PIL import Image, ImageDraw, ImageFont
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from lib import web  # noqa: E402
+from lib import pixelfont as P, stage as S, tidbyt, weatherart as A, web  # noqa: E402
 
-# ── Config ────────────────────────────────────────────────────
-# device_id and geo are NOT secret and stay in source. The per-device push
-# token is read from the named environment variable (a GitHub Secret).
-# (device_id, token_env, label, latitude, longitude)
-SITES = [
-    (
-        "motherly-merciful-ultimate-fulmar-362",
-        "TIDBYT_TOKEN_IW",
-        "Indian Wells", 33.72, -116.34,
-    ),
-    (
-        "unstintingly-blameless-optimistic-takin-59a",
-        "TIDBYT_TOKEN_MANSON",
-        "Manson", 47.89, -120.16,
-    ),
-]
-
-API           = "https://api.adsb.lol/v2/point/{lat}/{lon}/{nm}"
-RADIUS_NM     = 30           # how far out to look
-INSTALLATION_ID   = "planes"
-NM_TO_MI      = 1.15078
-W, H = 64, 32
-
-HERE = Path(__file__).parent
-
-BLUE        = (59, 130, 246)
-BLUE_BRIGHT = (124, 196, 255)
-YELLOW      = (255, 214, 10)
-WHITE       = (228, 235, 248)
-DIM         = (120, 128, 140)
-
-UA = {"User-Agent": "planes-tidbyt/1.0 (personal use)"}
-
-_BOLD_PATHS = ("/usr/share/fonts/truetype/dejavu/DejaVuSansMono-Bold.ttf",
-               "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
-               "C:/Windows/Fonts/consolab.ttf", "C:/Windows/Fonts/arialbd.ttf",
-               "C:/Windows/Fonts/consola.ttf")
-_font_cache = {}
+INSTALLATION_ID = "planes"
+API = "https://api.adsb.lol/v2/point/{lat}/{lon}/{nm}"
+RADIUS_NM, KM_PER_NM, M_PER_FT = 30, 1.852, .3048
+RADAR, YELLOW, SKYBLUE = (60, 230, 120), (255, 214, 60), (130, 200, 255)
+AIRLINES = {"AAL": "American", "ASA": "Alaska", "UAL": "United", "DAL": "Delta", "SWA": "Southwest", "SKW": "SkyWest",
+            "JBU": "JetBlue", "FFT": "Frontier", "NKS": "Spirit", "HAL": "Hawaiian", "ACA": "Air Canada", "WJA": "WestJet",
+            "JZA": "Jazz", "QXE": "Horizon", "FDX": "FedEx", "UPS": "UPS", "GTI": "Atlas Air", "EJA": "NetJets", "LXJ": "Flexjet",
+            "BAW": "British", "EIN": "Aer Lingus", "AFR": "Air France", "DLH": "Lufthansa", "KLM": "KLM", "QFA": "Qantas",
+            "ANA": "ANA", "JAL": "Japan Air", "KAL": "Korean", "VOI": "Volaris", "AMX": "Aeromexico", "UAE": "Emirates",
+            "AAY": "Allegiant", "MXY": "Breeze", "SCX": "Sun Country", "ENY": "Envoy"}
+TYPES = {"B38M": "737 MAX 8", "B39M": "737 MAX 9", "B737": "737-700", "B738": "737-800", "B739": "737-900", "B752": "757-200",
+         "B763": "767-300", "B772": "777-200", "B77W": "777-300", "B788": "787-8", "B789": "787-9", "B78X": "787-10", "A319": "Airbus 319",
+         "A320": "Airbus 320", "A321": "Airbus 321", "A20N": "A320neo", "A21N": "A321neo", "A332": "Airbus 330", "A333": "Airbus 330",
+         "A359": "Airbus 350", "A388": "Airbus 380", "BCS3": "A220-300", "BCS1": "A220-100", "E75L": "Embraer 175", "E75S": "Embraer 175",
+         "CRJ2": "CRJ-200", "CRJ7": "CRJ-700", "CRJ9": "CRJ-900", "C172": "Cessna 172", "C182": "Cessna 182", "PC12": "Pilatus 12",
+         "GLEX": "Global Exp", "GLF6": "Gulf G650", "GLF5": "Gulf G550", "GLF4": "Gulf G450", "C17": "C-17"}
 
 
-def bfont(size):
-    if size not in _font_cache:
-        f = None
-        for p in _BOLD_PATHS:
-            try:
-                f = ImageFont.truetype(p, size); break
-            except Exception:
-                continue
-        _font_cache[size] = f or ImageFont.load_default()
-    return _font_cache[size]
+def compass(b):
+    return "" if b is None else ("N", "NE", "E", "SE", "S", "SW", "W", "NW")[int((float(b) % 360) / 45 + .5) % 8]
 
 
-def fit_font(draw, text, max_w, sizes):
-    for sz in sizes:
-        f = bfont(sz)
-        if draw.textlength(text, font=f) <= max_w:
-            return f
-    return bfont(sizes[-1])
-
-
-def compass(bearing):
-    if bearing is None:
-        return ""
-    dirs = ("N", "NE", "E", "SE", "S", "SW", "W", "NW")
-    return dirs[int((float(bearing) % 360) / 45.0 + 0.5) % 8]
-
-
-def fetch_nearest(lat, lon):
-    """Nearest airborne aircraft within RADIUS_NM, or None."""
-    url = API.format(lat=lat, lon=lon, nm=RADIUS_NM)
-    req = urllib.request.Request(url, headers=UA)
+def fetch(lat, lon):
+    """Airborne aircraft within range, nearest first."""
+    req = urllib.request.Request(API.format(lat=lat, lon=lon, nm=RADIUS_NM), headers={"User-Agent": "planes-tidbyt/2.0"})
     with web.urlopen(req, timeout=20) as r:
-        data = json.loads(r.read().decode())
-
-    airborne = []
-    for ac in data.get("ac") or []:
-        # alt_baro is the string "ground" for aircraft on the tarmac.
-        if str(ac.get("alt_baro")).lower() == "ground":
-            continue
-        if ac.get("dst") is None:
-            continue
-        airborne.append(ac)
-    if not airborne:
-        return None
-    return min(airborne, key=lambda a: a["dst"])
+        data = json.load(r)
+    up = [a for a in data.get("ac") or [] if str(a.get("alt_baro")).lower() != "ground" and a.get("dst") is not None]
+    return sorted(up, key=lambda a: a["dst"])
 
 
-def fmt_alt(alt):
+def height(alt):
     try:
-        alt = float(alt)
+        m = float(alt) * M_PER_FT
     except (TypeError, ValueError):
         return None
-    if alt >= 10000:
-        return f"{round(alt / 1000)}K"
-    if alt >= 1000:
-        return f"{alt / 1000:.1f}K"
-    return str(int(alt))
+    return f"{m / 1000:.1f} km" if m >= 1000 else f"{max(0, m):.0f} m"
 
 
-def render(ac):
-    img = Image.new("RGB", (W, H), (0, 0, 0))
-    d = ImageDraw.Draw(img)
-
-    if ac is None:
-        t = "NO TRAFFIC"
-        f = fit_font(d, t, W - 2, (10, 9, 8, 7))
-        d.text(((W - d.textlength(t, font=f)) / 2, 6), t, font=f, fill=DIM)
-        sub = f"within {round(RADIUS_NM * NM_TO_MI)}mi"
-        sf = fit_font(d, sub, W - 2, (8, 7, 6))
-        d.text(((W - d.textlength(sub, font=sf)) / 2, 18), sub, font=sf, fill=BLUE)
-        return img
-
-    # ── Row 1: callsign (fall back to registration) ───────────────────────
-    call = (ac.get("flight") or ac.get("r") or "?").strip() or "?"
-    cf = fit_font(d, call, W - 2, (12, 11, 10, 9, 8))
-    d.text(((W - d.textlength(call, font=cf)) / 2, -1), call, font=cf, fill=BLUE_BRIGHT)
-
-    # ── Row 2: altitude (big) + aircraft type (right) ─────────────────────
-    y2 = 11
-    typ = (ac.get("t") or "").strip()
-    tf = bfont(8)
-    tw = d.textlength(typ, font=tf) if typ else 0
-    if typ:
-        d.text((W - 1 - tw, y2 + 3), typ, font=tf, fill=BLUE)
-
-    alt = fmt_alt(ac.get("alt_baro"))
-    if alt:
-        af = fit_font(d, alt, W - 3 - (tw + 2 if typ else 0), (12, 11, 10, 9))
-        d.text((2, y2), alt, font=af, fill=WHITE)
-
-    # ── Row 3: distance + bearing from the house ──────────────────────────
-    dst = ac.get("dst")
-    if dst is not None:
-        line = f"{round(float(dst) * NM_TO_MI)}mi {compass(ac.get('dir'))}".strip()
-        lf = fit_font(d, line, W - 2, (9, 8, 7))
-        d.text(((W - d.textlength(line, font=lf)) / 2, 22), line, font=lf, fill=YELLOW)
-
-    return img
+def _name(ac):
+    return (ac.get("flight") or ac.get("r") or "?").strip() or "?"
 
 
-def push(img, device_id, api_key):
-    buf = BytesIO()
-    img.save(buf, format="WebP", lossless=True)
-    payload = json.dumps({
-        "image": base64.b64encode(buf.getvalue()).decode(),
-        "installationID": INSTALLATION_ID,
-        "background": True,
-    }).encode()
-    req = urllib.request.Request(
-        f"https://api.tidbyt.com/v0/devices/{device_id}/push",
-        data=payload, method="POST",
-        headers={"Authorization": f"Bearer {api_key}",
-                 "Content-Type": "application/json"})
-    with web.urlopen(req, timeout=15) as r:
-        return r.status
+def scene_radar(planes, n):
+    cx, cy, R, out = 14, 16, 14, []
+    pos = []
+    for a in planes[:24]:
+        r = min(R - 1, float(a["dst"]) / RADIUS_NM * R)
+        t = math.radians(float(a.get("dir") or 0))
+        pos.append((round(cx + math.sin(t) * r), round(cy - math.cos(t) * r), math.degrees(t) % 360))
+    for f in range(n):
+        img, d = S.canvas()
+        d.ellipse([cx - R, cy - R, cx + R, cy + R], fill=(3, 20, 12), outline=(24, 96, 54))
+        ang = f * 6 % 360
+        for i in range(40):                                      # the fading tail of the sweep
+            t = math.radians(ang - i)
+            d.line([cx, cy, cx + math.sin(t) * (R - 1), cy - math.cos(t) * (R - 1)], fill=A.mix((40, 170, 86), (3, 20, 12), .25 + i / 53))
+        d.ellipse([cx - 7, cy - 7, cx + 7, cy + 7], outline=(20, 74, 44))
+        d.line([cx, cy - R + 1, cx, cy + R - 1], fill=(18, 62, 38))
+        d.line([cx - R + 1, cy, cx + R - 1, cy], fill=(18, 62, 38))
+        d.point([(cx, cy)], fill=(255, 255, 255))
+        for i, (x, y, t) in reversed(list(enumerate(pos))):
+            if f * 6 < 360 and ang < t:
+                continue                                         # not found until the beam passes
+            fade = ((ang - t) % 360) / 360
+            c = YELLOW if i == 0 else A.mix((190, 255, 210), (40, 130, 74), fade)
+            d.rectangle([x, y, x + 1, y + 1], fill=c)
+            if i == 0 and f % 20 < 10:
+                d.point([(x - 1, y - 1), (x + 2, y - 1), (x - 1, y + 2), (x + 2, y + 2)], fill=YELLOW)
+        seen = sum(1 for p in pos if f * 6 >= 360 or ang >= p[2])
+        s = str(len(planes) if seen == len(pos) else seen)
+        P.big(d, 48 - 6 * len(s) + 1, 2, s, S.WHITE)
+        S.prose_c(d, 18, "planes" if len(planes) != 1 else "plane", S.DIM, 31, 64)
+        S.prose_c(d, 25, "56 km", RADAR, 31, 64)
+        out.append(img)
+    return out
+
+
+def _jet(d, x, y, left, tilt, f):
+    """17 px airliner seen from the side."""
+    m = -1 if left else 1
+    pt = lambda a, b: (round(x + m * a), round(y + b - tilt * a / 8))
+    for a in range(-8, 8):
+        d.line([pt(a, -1 if a < 6 else 0), pt(a, 1)], fill=(236, 240, 246))
+    d.point([pt(8, 1), pt(8, 0)], fill=(236, 240, 246))
+    for a in range(-6, 6, 2):
+        d.point([pt(a, 0)], fill=(70, 120, 180))
+    for i in range(4):
+        d.line([pt(-8 - i // 2, -2 - i), pt(-6 - i // 2, -2 - i)], fill=(255, 90, 80))
+    for i in range(5):
+        d.line([pt(1 - i, 1 + i // 2), pt(3 - i, 1 + i // 2)], fill=(170, 180, 196))
+    if f % 16 < 3:
+        d.point([pt(-9, 0)], fill=(255, 255, 255))
+    if f % 16 in (8, 9, 10):
+        d.point([pt(-2, 3)], fill=(255, 60, 60))
+
+
+def scene_nearest(ac, n):
+    call, code = _name(ac), (ac.get("t") or "").strip()
+    line2 = [x for x in (AIRLINES.get(call[:3]) if call[3:4].isdigit() else None, TYPES.get(code, code)) if x]
+    rate, track = ac.get("baro_rate") or 0, float(ac.get("track") or 90)
+    left, tilt = 180 < track % 360 < 360, 2 if rate > 400 else -2 if rate < -400 else 0
+    alt, km = height(ac.get("alt_baro")), float(ac["dst"]) * KM_PER_NM
+    where, out = f"{km:.0f} km {compass(ac.get('dir'))}".strip(), []
+    for f in range(n):
+        img, d = S.canvas()
+        for y in range(16):
+            d.line([0, y, 63, y], fill=A.mix((6, 20, 54), (22, 70, 130), y / 16))
+        for i, (y, v, w) in enumerate(((3, .5, 9), (11, .9, 13), (7, .3, 6))):   # cloud streaks going past
+            x = (i * 29 + (f if left else -f) * v) % 84 - 14
+            d.line([x, y, x + w, y], fill=(90, 130, 180))
+        k = S.ease(f / 26)
+        x = 50 + 24 * (1 - k) if left else 13 - 24 * (1 - k)
+        y = 8 + math.sin(f * .12) * .8
+        for i in range(12, 60):
+            q = x + (i if left else -i)
+            if 0 <= q < 64 and alt and "km" in alt:
+                d.point([(round(q), round(y + 1 + tilt * i / 8))], fill=A.mix((200, 220, 240), (16, 54, 106), min(1, (i - 12) / 34)))
+        _jet(d, x, y, left, tilt, f)
+        cw = P.prose_w(call)
+        S.outlined(d, 1 if left else 63 - cw, 1, call, YELLOW, (6, 20, 54)) if f > 10 else None
+        s = line2[f * len(line2) // n] if line2 else ""
+        S.prose_c(d, 17, s, SKYBLUE)
+        if alt:
+            s = alt
+            col = S.WHITE
+            if f >= n // 2:
+                s = where
+            S.prose_c(d, 25, s, col if f < n // 2 else YELLOW, 6 if tilt and f < n // 2 else 0)
+            if tilt and f < n // 2:
+                S.arrow(d, (70 - P.prose_w(s)) // 2 - 7, 27, tilt > 0, S.GREEN if tilt > 0 else S.AMBER)
+        else:
+            S.prose_c(d, 25, where, YELLOW)
+        out.append(img)
+    return out
+
+
+def frames(planes):
+    if planes:
+        return S.join(scene_radar(planes, 76), scene_nearest(planes[0], 104))
+    return scene_radar([], 120)
 
 
 def run_once(log=print):
-    stamp = f"[{datetime.now():%H:%M:%S}]"
-    configured = failed = 0
-    for device_id, token_env, label, lat, lon in SITES:
-        api_key = os.environ.get(token_env)
-        if not api_key:
-            log(f"{stamp} {label}: no {token_env} set - skipping")
-            continue
-        configured += 1
-        try:
-            ac = fetch_nearest(lat, lon)
-        except Exception as e:
-            failed += 1
-            log(f"{stamp} {label}: fetch failed ({e}) - skipping")
-            continue
-
-        img = render(ac)
-        if os.environ.get("SAVE_PREVIEW"):
-            img.save(str(HERE / f"tidbyt_planes_{label.split()[0].lower()}_preview.png"))
-        if ac:
-            log(f"{stamp} {label}: {(ac.get('flight') or ac.get('r') or '?').strip()} "
-                f"{fmt_alt(ac.get('alt_baro'))} {ac.get('t') or ''} "
-                f"{round(float(ac['dst']) * NM_TO_MI)}mi {compass(ac.get('dir'))}")
+    def build(label, lat, lon):
+        planes = fetch(lat, lon)
+        if planes:
+            a = planes[0]
+            log(f"{label}: {len(planes)} up, nearest {_name(a)} {a.get('t') or ''} {height(a.get('alt_baro'))} "
+                f"{float(a['dst']) * KM_PER_NM:.0f} km {compass(a.get('dir'))}")
         else:
-            log(f"{stamp} {label}: no traffic within {RADIUS_NM}nm")
-        try:
-            log(f"  {label} -> HTTP {push(img, device_id, api_key)}")
-        except Exception as e:
-            failed += 1
-            log(f"  {label} -> ERROR: {e}")
-    if configured == 0:
-        log("No sites configured (set TIDBYT_TOKEN_IW and/or TIDBYT_TOKEN_MANSON).")
-        return 1
-    return 1 if failed else 0
+            log(f"{label}: no traffic within {RADIUS_NM * KM_PER_NM:.0f} km")
+        return frames(planes)
+    return tidbyt.push_each(build, INSTALLATION_ID, frame_ms=S.FRAME_MS, log=log)
 
 
 if __name__ == "__main__":

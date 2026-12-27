@@ -1,166 +1,117 @@
 #!/usr/bin/env python3
 """
-Bitcoin / Ethereum price Tidbyt display -- one-shot (GitHub Actions) edition.
+Bitcoin / Ethereum Tidbyt display -- slot `btcprice`.
 
-Shows live BTC/USD + ETH/USD and 24h change; green up / red down. Data (free,
-no key): CoinGecko simple price, Coinbase spot as a price-only fallback.
-
-Migrated from the NAS loop version: no --loop/guard (cron is the loop), and the
-per-device push tokens come from ENVIRONMENT VARIABLES (GitHub Secrets), never
-from source. Stateless -- nothing cached between runs.
+A spinning coin per currency; the price runs along the last 24 hours of its own chart and
+lands on the live figure. Starry night when it is up 5 %+, rain when it is down 5 %+.
+Data (free, no key): CoinGecko price + 24 h change (Coinbase spot as fallback), Coinbase
+15-minute candles for the chart. Stateless.
 """
-
+import json
+import math
 import os
 import sys
-import json
-import base64
 import urllib.request
-from io import BytesIO
-from datetime import datetime
-from pathlib import Path
-from PIL import Image, ImageDraw, ImageFont
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from lib import web  # noqa: E402
-
-# (device_id, token_env, label) -- device_id is not secret; the push token is
-# read from the named env var. A device with no token set is skipped.
-DEVICES = [
-    ("motherly-merciful-ultimate-fulmar-362", "TIDBYT_TOKEN_IW", "Indian Wells"),
-    ("unstintingly-blameless-optimistic-takin-59a", "TIDBYT_TOKEN_MANSON", "Manson"),
-]
+from lib import pixelfont as P, stage as S, tidbyt, weatherart as A, web  # noqa: E402
 
 INSTALLATION_ID = "btcprice"
-W, H = 64, 32
-UA = {"User-Agent": "btc-tidbyt/1.0"}
-
-GOLD   = (247, 147, 26)
-ETHCOL = (140, 160, 250)
-WHITE  = (235, 238, 244)
-GREEN  = (48, 209, 120)
-RED    = (255, 74, 82)
-
-COINS = [("BTC", "bitcoin", GOLD), ("ETH", "ethereum", ETHCOL)]
-
-_BOLD_PATHS = ("/usr/share/fonts/truetype/dejavu/DejaVuSansMono-Bold.ttf",
-               "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
-               "C:/Windows/Fonts/consolab.ttf", "C:/Windows/Fonts/arialbd.ttf")
-_font_cache = {}
+COINS = [("BTC", "bitcoin", (247, 147, 26)), ("ETH", "ethereum", (140, 160, 250))]
 
 
-def bfont(size):
-    if size not in _font_cache:
-        f = None
-        for p in _BOLD_PATHS:
-            try:
-                f = ImageFont.truetype(p, size); break
-            except Exception:
-                continue
-        _font_cache[size] = f or ImageFont.load_default()
-    return _font_cache[size]
+def _get(url):
+    with web.urlopen(urllib.request.Request(url, headers={"User-Agent": "btc-tidbyt/2.0"}), timeout=15) as r:
+        return json.load(r)
 
 
-def fit_font(draw, text, max_w, sizes):
-    for sz in sizes:
-        f = bfont(sz)
-        if draw.textlength(text, font=f) <= max_w:
-            return f
-    return bfont(sizes[-1])
-
-
-def _get_json(url):
-    with web.urlopen(urllib.request.Request(url, headers=UA), timeout=15) as r:
-        return json.loads(r.read().decode())
+def _day(ticker):
+    """Closing prices of the last 24 h, oldest first; [] when Coinbase won't say."""
+    try:
+        rows = _get(f"https://api.exchange.coinbase.com/products/{ticker}-USD/candles?granularity=900")
+        return [float(r[4]) for r in sorted(rows)[-97:]]
+    except Exception:
+        return []
 
 
 def get_data():
-    ids = ",".join(c[1] for c in COINS)
+    out = {}
     try:
-        d = _get_json("https://api.coingecko.com/api/v3/simple/price"
-                      f"?ids={ids}&vs_currencies=usd&include_24hr_change=true")
-        return {t: {"price": float(d[cid]["usd"]), "change": d[cid].get("usd_24h_change")}
-                for (t, cid, _) in COINS}
+        d = _get("https://api.coingecko.com/api/v3/simple/price?ids=" + ",".join(c[1] for c in COINS)
+                 + "&vs_currencies=usd&include_24hr_change=true")
+        for t, cid, _ in COINS:
+            out[t] = {"price": float(d[cid]["usd"]), "change": d[cid].get("usd_24h_change")}
     except Exception:
-        out = {}
-        for (t, _, _) in COINS:
-            dd = _get_json(f"https://api.coinbase.com/v2/prices/{t}-USD/spot")
-            out[t] = {"price": float(dd["data"]["amount"]), "change": None}
-        return out
+        for t, _, _ in COINS:
+            out[t] = {"price": float(_get(f"https://api.coinbase.com/v2/prices/{t}-USD/spot")["data"]["amount"]), "change": None}
+    for t in out:
+        day = _day(t)
+        out[t]["day"] = day[:-1] + [out[t]["price"]] if len(day) > 10 else []
+        if out[t]["change"] is None and out[t]["day"]:
+            out[t]["change"] = (out[t]["price"] / day[0] - 1) * 100
+    return out
 
 
-def render(data):
-    img = Image.new("RGB", (W, H), (0, 0, 0))
-    d = ImageDraw.Draw(img)
-    for i, (ticker, _, color) in enumerate(COINS):
-        y = i * 16
-        info = data.get(ticker) or {}
-        price = info.get("price")
-        chg = info.get("change")
-        d.text((2, y + 3), ticker, font=bfont(11), fill=color)
-        ps = f"${price:,.0f}" if price is not None else "--"
-        pf = fit_font(d, ps, W - 24, (13, 12, 11, 10, 9))
-        pcol = WHITE if chg is None else (GREEN if chg >= 0 else RED)
-        pw = d.textlength(ps, font=pf)
-        d.text((W - 2 - pw, y + 2), ps, font=pf, fill=pcol)
-    d.line([(0, 15), (W, 15)], fill=(28, 32, 40))
-    return img
+def _coin(d, ticker, col, f):
+    c = math.cos(f * .11)
+    hw, cx, cy = abs(c) * 7, 8, 8
+    if ticker == "BTC":
+        d.ellipse([cx - hw + (1 if c > 0 else -1), cy - 7, cx + hw + (1 if c > 0 else -1), cy + 7], fill=A.mix(col, (0, 0, 0), .55))
+        d.ellipse([cx - hw, cy - 7, cx + hw, cy + 7], fill=col)
+        if hw > 4:
+            P.text(d, 6, 5, "B", (255, 255, 255))
+            d.point([(7, 3), (9, 3), (7, 12), (9, 12)], fill=(255, 255, 255))
+    else:                                                        # the two-part diamond
+        for j in range(-7, 8):
+            w = hw * .75 * (1 - abs(j) / 8)
+            if j != 2:
+                shade = A.mix(col, (255, 255, 255), .35) if j < 2 else A.mix(col, (0, 0, 0), .25)
+                d.line([cx - w, cy + j, cx, cy + j], fill=shade)
+                d.line([cx, cy + j, cx + w, cy + j], fill=A.mix(shade, (0, 0, 0), .35))
 
 
-def demo_state():
-    return {"BTC": {"price": 63623, "change": -2.09},
-            "ETH": {"price": 2634, "change": 1.4}}
+def scene(ticker, col, info, n=88):
+    price, chg, day = info["price"], info["change"], info["day"]
+    tone = S.WHITE if chg is None else S.GREEN if chg >= 0 else S.RED
+    out = []
+    for f in range(n):
+        img, d = S.canvas()
+        if chg is not None and chg >= 5:
+            A.stars(d, 64, 18, f, 0, 22)
+        elif chg is not None and chg <= -5:
+            A.falling(d, 19, 18, f, "RAIN", 10, 9)
+        k = S.ease(f / 44) if day else 1
+        now = day[round(k * (len(day) - 1))] if day and k < 1 else price
+        pct = chg if k == 1 or not day else (now / day[0] - 1) * 100
+        _coin(d, ticker, col, f)
+        s = f"${now:,.0f}" if now >= 100 else f"${now:,.2f}"
+        S.prose_r(d, 1, s, S.WHITE, 62)
+        if pct is not None:
+            t, c = f"{abs(pct):.1f}%", S.GREEN if pct >= 0 else S.RED
+            S.prose_r(d, 10, t, c, 62)
+            S.arrow(d, 62 - P.prose_w(t) - 7, 12 + (f // 6 % 2 if f > 44 else 0) * (-1 if pct >= 0 else 1), pct >= 0, c)
+        if day:
+            S.plot(d, day, (0, 19, 63, 31), k, tone, f)
+        else:
+            S.text_c(d, 22, ticker, col)
+        out.append(img)
+    return out
 
 
-def push(img, background=True):
-    buf = BytesIO()
-    img.save(buf, format="WebP", lossless=True)
-    image_b64 = base64.b64encode(buf.getvalue()).decode()
-    payload = json.dumps({"image": image_b64, "installationID": INSTALLATION_ID,
-                          "background": background}).encode()
-    results = []
-    for device_id, token_env, label in DEVICES:
-        api_key = os.environ.get(token_env)
-        if not api_key:
-            results.append((label, None, f"no {token_env} set - skipping"))
-            continue
-        try:
-            req = urllib.request.Request(
-                f"https://api.tidbyt.com/v0/devices/{device_id}/push",
-                data=payload, method="POST",
-                headers={"Authorization": f"Bearer {api_key}",
-                         "Content-Type": "application/json"})
-            with web.urlopen(req, timeout=15) as r:
-                results.append((label, r.status, None))
-        except Exception as e:
-            results.append((label, None, str(e)))
-    return results
+def frames(data):
+    return S.join(*(scene(t, col, data[t]) for t, _, col in COINS))
 
 
-def run_once(log=print, demo=False):
+def run_once(log=print):
     try:
-        data = demo_state() if demo else get_data()
+        data = get_data()
     except Exception as e:
         log(f"  data unavailable ({e}) - skipping push")
         return 1
-    img = render(data)
-    if os.environ.get("SAVE_PREVIEW"):
-        img.save(str(Path(__file__).parent / "preview.png"))
-    parts = []
-    for (t, _, _) in COINS:
-        info = data.get(t) or {}
-        c = info.get("change")
-        parts.append(f"{t} ${info.get('price'):,.0f}"
-                     + (f" {c:+.1f}%" if c is not None else ""))
-    log(f"[{datetime.now():%H:%M:%S}] " + " | ".join(parts))
-    results = push(img)
-    for label, status, err in results:
-        log(f"  {label} -> {'HTTP ' + str(status) if not err else 'ERROR: ' + err}")
-    active = [r for r in results if not (r[2] and r[2].endswith("skipping"))]
-    if not active:
-        log("No devices configured (set TIDBYT_TOKEN_IW and/or TIDBYT_TOKEN_MANSON).")
-        return 1
-    return 1 if any(r[2] and not r[2].endswith("skipping") for r in results) else 0
+    log(" | ".join(f"{t} ${v['price']:,.0f}" + (f" {v['change']:+.1f}%" if v["change"] is not None else "")
+                   + ("" if v["day"] else " (no chart)") for t, v in data.items()))
+    return tidbyt.show(frames(data), INSTALLATION_ID, log=log)
 
 
 if __name__ == "__main__":
-    sys.exit(run_once(demo="--demo" in sys.argv))
+    sys.exit(run_once())

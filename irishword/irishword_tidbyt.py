@@ -2,9 +2,8 @@
 """
 Irish (Gaeilge) word of the day Tidbyt display -- slot `irishword`.
 
-Rebuilds the legacy NAS app, NAS-free: a bundled list of common Irish words with
-English meanings, one per day (see lib.wordaday). Add pairs freely. Fadas (a e i
-o u with accents) render fine in the DejaVu font.
+A bundled list of common Irish words with English meanings, a new one every 8 hours, shown as
+a little picture quiz over the tricolour (see lib.wordaday). Add pairs freely.
 """
 import os
 import sys
@@ -13,8 +12,9 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from lib import wordaday  # noqa: E402
 
 INSTALLATION_ID = "irishword"
-LABEL = "GAEILGE"
-ACCENT = (0, 175, 95)   # Irish green
+LABEL = "Gaeilge"
+ACCENT = (70, 220, 130)
+FLAG = ("|", [((22, 155, 98), 1 / 3), ((250, 250, 250), 1 / 3), ((255, 136, 62), 1)])
 
 WORDS = [
     ("madra", "dog"), ("cat", "cat"), ("capall", "horse"), ("bó", "cow"),
@@ -38,7 +38,7 @@ WORDS = [
 
 
 def run_once(log=print):
-    return wordaday.run(INSTALLATION_ID, LABEL, ACCENT, WORDS, log=log)
+    return wordaday.run(INSTALLATION_ID, LABEL, ACCENT, FLAG, WORDS, log=log)
 
 
 if __name__ == "__main__":

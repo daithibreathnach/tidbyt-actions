@@ -6,7 +6,12 @@ name: planes
 # be noticeably stale -- the weakest fit for the Actions model. A cheap always-on
 # host / Cloud Run would serve this one better.
 on:
-  workflow_dispatch: {}
+  workflow_dispatch:
+    inputs:
+      pin:
+        description: "Device label to show on now (e.g. 'Indian Wells'); blank = normal background push to both"
+        required: false
+        default: ""
 
 concurrency:
   group: planes
@@ -29,4 +34,5 @@ jobs:
         env:
           TIDBYT_TOKEN_IW: ${{ secrets.TIDBYT_TOKEN_IW }}
           TIDBYT_TOKEN_MANSON: ${{ secrets.TIDBYT_TOKEN_MANSON }}
+          PIN_FOREGROUND: ${{ github.event.inputs.pin }}
         run: python planes/planes_tidbyt.py

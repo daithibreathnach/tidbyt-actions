@@ -1,79 +1,89 @@
-#!/usr/bin/env python3
 """
-Shared "word of the day" renderer (irishword, spanishword).
+Shared "word of the day" card (irishword, spanishword), played as a tiny quiz: the word
+spells itself out over its country's flag, a "?" gives you a moment to guess, then a moving
+picture and the English appear.
 
-Each app passes a bundled list of (word, english) pairs; this picks one per
-8-hour slot deterministically from the date+time (SLOTS_PER_DAY per day), so
-every device shows the same word and it changes 3 times a day. No dictionary
-API / key -- fully offline and NAS-free. Expand a list any time; the rotation
-just gets longer before it repeats.
+Each app passes a bundled list of (word, english) pairs; this picks one per 8-hour slot from
+the date and time (SLOTS_PER_DAY per day), so both houses show the same word and it changes
+3 times a day. Fully offline. Add pairs any time; give new ones a picture in lib/pictures.py
+(without one, the English just gets the space).
 """
 import datetime
-import os
+import math
+from zoneinfo import ZoneInfo
 
-from PIL import Image, ImageDraw
+from lib import pictures, pixelfont as P, stage as S, tidbyt, weatherart as A
 
-from . import tidbyt
-
-try:
-    from zoneinfo import ZoneInfo
-    _PACIFIC = ZoneInfo("America/Los_Angeles")
-except Exception:
-    _PACIFIC = None
-
-WHITE = (236, 240, 245)
-DIM = (120, 130, 145)
-
+_PACIFIC = ZoneInfo("America/Los_Angeles")
 SLOTS_PER_DAY = 3           # a new word every 8 hours (Pacific)
 _SLOT_HOURS = 24 // SLOTS_PER_DAY
 
 
-def _now():
-    if _PACIFIC is not None:
-        return datetime.datetime.now(_PACIFIC)
-    return datetime.datetime.now()
-
-
 def pick(words, now=None):
     """Deterministic word for the current 8-hour slot: SLOTS_PER_DAY per day."""
-    now = now or _now()
-    slot = now.toordinal() * SLOTS_PER_DAY + now.hour // _SLOT_HOURS
-    return words[slot % len(words)]
+    now = now or datetime.datetime.now(_PACIFIC)
+    return words[(now.toordinal() * SLOTS_PER_DAY + now.hour // _SLOT_HOURS) % len(words)]
 
 
-def _fit_h(d, text, max_w, max_h, sizes):
-    """Largest font (sizes descending) whose `text` fits both width and height."""
-    for s in sizes:
-        f = tidbyt.font(s)
-        bb = d.textbbox((0, 0), text, font=f)
-        if (bb[2] - bb[0]) <= max_w and (bb[3] - bb[1]) <= max_h:
-            return f
-    return tidbyt.font(sizes[-1])
+def _flag(d, y, h, flag, f):
+    """A flag rippling across the full width. flag = ("|" or "-", [(colour, share)])."""
+    way, bands = flag
+    for x in range(64):
+        ripple = math.sin(x * .2 - f * .16)
+        for j in range(h):
+            q = (x / 64) if way == "|" else j / h
+            at = 0
+            for col, share in bands:
+                at += share
+                if q < at:
+                    break
+            yy = y + j + round(ripple * .8)
+            d.point([(x, yy)], fill=A.mix(col, (0, 0, 0), .22 - .2 * ripple))
 
 
-def _place(d, text, font, y_top, band_h, color):
-    """Center `text` horizontally and within the vertical band [y_top, +band_h)."""
-    bb = d.textbbox((0, 0), text, font=font)
-    x = (tidbyt.W - (bb[2] - bb[0])) // 2 - bb[0]
-    y = y_top + (band_h - (bb[3] - bb[1])) // 2 - bb[1]
-    d.text((x, y), text, font=font, fill=color)
+def scene_quiz(label, accent, flag, word, n=64):
+    out = []
+    for f in range(n):
+        img, d = S.canvas()
+        _flag(d, 25, 6, flag, f)
+        P.prose(d, 1, 0, label, accent)
+        _spell(d, word, f // 2)
+        if f > 24 and f % 14 < 9:
+            P.prose(d, 58, 0, "?", (255, 224, 90))
+        out.append(img)
+    return out
 
 
-def render(label, accent, word, english):
-    img = Image.new("RGB", (tidbyt.W, tidbyt.H), (0, 0, 0))
-    d = ImageDraw.Draw(img)
-    d.text((1, 0), label, font=tidbyt.font(7), fill=accent)
-    wf = _fit_h(d, word, tidbyt.W - 2, 12, [16, 15, 14, 13, 12, 11, 10, 9])
-    _place(d, word, wf, 9, 12, WHITE)             # word band y9..20
-    ef = _fit_h(d, english, tidbyt.W - 2, 9, [10, 9, 8, 7, 6])
-    _place(d, english, ef, 22, 10, DIM)           # english band y22..31
-    return img
+def _spell(d, word, k):
+    """The first k letters, sitting where they will be in the finished word."""
+    w = P.prose_w(word)
+    wide = w * 2 <= 62
+    if k:
+        S.tall(d, (64 - w * (2 if wide else 1)) // 2, 8, word[:k], S.WHITE, wide)
 
 
-def run(installation_id, label, accent, words, log=print):
+def scene_answer(accent, word, english, n=112):
+    pic, out = pictures.draw(english), []
+    for f in range(n):
+        img, d = S.canvas()
+        if pic:
+            pic(d, 8, f)
+            d.rectangle([0, 0, 63, 7], fill=(0, 0, 0))
+            d.rectangle([0, 24, 63, 31], fill=(0, 0, 0))
+            S.prose_c(d, 0, word, S.WHITE)
+            S.prose_c(d, 24, english, accent)
+        else:
+            S.prose_c(d, 1, word, S.WHITE)
+            S.tall_c(d, 12, english, accent)
+        out.append(img)
+    return out
+
+
+def frames(label, accent, flag, word, english):
+    return S.join(scene_quiz(label, accent, flag, word), scene_answer(accent, word, english))
+
+
+def run(installation_id, label, accent, flag, words, log=print):
     word, english = pick(words)
-    img = render(label, accent, word, english)
     log(f"{installation_id}: {word} = {english}")
-    if os.environ.get("SAVE_PREVIEW"):
-        img.save("preview.png")
-    return tidbyt.push(img, installation_id, log=log)
+    return tidbyt.show(frames(label, accent, flag, word, english), installation_id, log=log)

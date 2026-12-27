@@ -6,7 +6,12 @@ name: iss
 # ~30-min jumps and a live overhead pass (~6 min) will usually be missed. That
 # is an accepted limitation of the Actions model for time-sensitive displays.
 on:
-  workflow_dispatch: {}   # lets you run it by hand from the Actions tab
+  workflow_dispatch:
+    inputs:
+      pin:
+        description: "Device label to show on now (e.g. 'Indian Wells'); blank = normal background push to both"
+        required: false
+        default: ""
 
 concurrency:
   group: iss
@@ -44,6 +49,7 @@ jobs:
         env:
           TIDBYT_TOKEN_IW: ${{ secrets.TIDBYT_TOKEN_IW }}
           TIDBYT_TOKEN_MANSON: ${{ secrets.TIDBYT_TOKEN_MANSON }}
+          PIN_FOREGROUND: ${{ github.event.inputs.pin }}
         run: python iss/iss_tidbyt.py
 
       - name: Save state cache

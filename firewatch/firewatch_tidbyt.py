@@ -1,115 +1,31 @@
 #!/usr/bin/env python3
 """
-Fire Watch Tidbyt Display -- one-shot (GitHub Actions) edition.
-Nearest active wildfire (distance + compass bearing to the house), current US AQI,
-and the nearest fire's containment. Pushes a 64x32 frame to both Tidbyt devices.
+Fire Watch Tidbyt display (Manson) -- slot `firewatch`.
 
-Data (all free, no API keys):
-- Fires: NIFC/WFIGS Interagency Perimeters (same feed as the wildfire map),
-  ArcGIS query with returnCentroid so we get a point per fire.
-- AQI + wind: Open-Meteo air-quality + forecast APIs.
-
-Migrated from the NAS loop version: no --loop/guard (cron is the loop), and the
-per-device push tokens come from ENVIRONMENT VARIABLES (GitHub Secrets), never
-from source. Stateless -- nothing cached between runs.
-
-  python firewatch_tidbyt.py --demo     # render + push a demo frame
-  python firewatch_tidbyt.py            # one live push
+Scene 1: the nearest wildfire on the current map, with its distance and direction: a forest
+burning as hard as it is close and uncontained, or just a wisp of smoke when it is 100 %
+contained. A red flashing frame means an uncontained fire within 25 km.
+Scene 2: containment ring and size, then the air quality (US AQI) on its colour scale.
+Data (free, no key): NIFC/WFIGS perimeters, Open-Meteo air quality + wind. Metric throughout.
 """
-
-import os
-import sys
 import json
-import base64
 import math
-import urllib.request
+import os
+import random
+import sys
 import urllib.parse
-from io import BytesIO
-from datetime import datetime
-from pathlib import Path
-from PIL import Image, ImageDraw, ImageFont
+import urllib.request
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from lib import web  # noqa: E402
+from lib import pixelfont as P, stage as S, tidbyt, weatherart as A, web  # noqa: E402
 
-# ── Config ────────────────────────────────────────────────────
-# (device_id, token_env, label) -- device_id is not secret; the push token is
-# read from the named env var. A device with no token set is skipped.
-DEVICES = [
-    ("motherly-merciful-ultimate-fulmar-362", "TIDBYT_TOKEN_IW", "Indian Wells"),
-    ("unstintingly-blameless-optimistic-takin-59a", "TIDBYT_TOKEN_MANSON", "Manson"),
-]
-
-# House reference point (Manson, WA town center — set to your exact coords).
-HOME_LAT, HOME_LON = 47.89, -120.16
-SEARCH_DEG        = 6            # how far out (deg lat/lon) to look for fires
-PUSH_INTERVAL_SEC = 600          # 10 min; fire/AQI data changes slowly, and this
-                                 # stays inside watchdog.ps1's 14-min staleness window
-INSTALLATION_ID   = "firewatch"
-W, H = 64, 32
-UA = {"User-Agent": "firewatch-tidbyt/1.0"}
-
+INSTALLATION_ID = "firewatch"
+HOME_LAT, HOME_LON = 47.89, -120.16      # Manson town centre
+SEARCH_DEG = 6                           # how far out (deg lat/lon) to look for fires
+HECTARES = .404686                       # per acre
+UA = {"User-Agent": "firewatch-tidbyt/2.0"}
 PERIMETERS_URL = ("https://services3.arcgis.com/T4QMspbfLg3qTGWY/arcgis/rest/services/"
                   "WFIGS_Interagency_Perimeters_Current/FeatureServer/0/query")
-
-# Palette
-WHITE  = (235, 238, 244)
-GREY   = (120, 128, 140)
-AMBER  = (255, 150, 40)
-GREEN  = (52, 211, 153)
-RED    = (244, 63, 94)
-ORANGE = (255, 120, 30)
-YELLOW = (255, 214, 10)
-
-COMPASS = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"]
-
-
-_BOLD_PATHS = ("/usr/share/fonts/truetype/dejavu/DejaVuSansMono-Bold.ttf",
-               "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
-               "C:/Windows/Fonts/consolab.ttf", "C:/Windows/Fonts/arialbd.ttf",
-               "C:/Windows/Fonts/consola.ttf")
-_font_cache = {}
-
-
-def bfont(size):
-    if size not in _font_cache:
-        f = None
-        for p in _BOLD_PATHS:
-            try:
-                f = ImageFont.truetype(p, size); break
-            except Exception:
-                continue
-        _font_cache[size] = f or ImageFont.load_default()
-    return _font_cache[size]
-
-
-def fit_text(draw, text, max_w, sizes):
-    """Largest size that fits max_w. If even the smallest doesn't, trim the text
-    until it does — never let it run off the panel."""
-    for sz in sizes:
-        f = bfont(sz)
-        if draw.textlength(text, font=f) <= max_w:
-            return f, text
-    f = bfont(sizes[-1])
-    trimmed = text
-    while len(trimmed) > 1 and draw.textlength(trimmed, font=f) > max_w:
-        trimmed = trimmed[:-1]
-    # Don't leave a half-word ("CEDAR CREEK CO") — fall back to the last whole one.
-    if trimmed != text and " " in trimmed.strip():
-        trimmed = trimmed.rstrip()[:trimmed.rstrip().rfind(" ")]
-    return f, trimmed.strip()
-
-
-def band_text(draw, text, font, top, h, fill, x=None, right=None):
-    """Draw text with its ink box vertically centred in the band [top, top+h),
-    so rows stay put regardless of font size or ascenders/descenders.
-    Anchor with x (left) or right (right edge). Returns (left, right) of the ink."""
-    bb = draw.textbbox((0, 0), text, font=font)
-    w = bb[2] - bb[0]
-    if x is None:
-        x = right - w
-    draw.text((x - bb[0], top + (h - (bb[3] - bb[1])) // 2 - bb[1]), text, font=font, fill=fill)
-    return x, x + w
 
 
 def _get_json(url):
@@ -118,7 +34,7 @@ def _get_json(url):
 
 
 def _haversine(la1, lo1, la2, lo2):
-    R = 3958.8
+    R = 6371.0
     p1, p2 = math.radians(la1), math.radians(la2)
     dp, dl = math.radians(la2 - la1), math.radians(lo2 - lo1)
     a = math.sin(dp / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(dl / 2) ** 2
@@ -186,154 +102,150 @@ def get_data():
     return {"fire": fire, "aqi": aqi, "wind_dir": wind_dir}
 
 
-def dist_color(mi):
-    if mi is None:  return GREEN
-    if mi < 15:     return RED
-    if mi < 40:     return ORANGE
-    if mi < 100:    return AMBER
-    return GREEN
+def dist_color(km):
+    return S.RED if km < 25 else (255, 128, 36) if km < 65 else S.AMBER if km < 160 else S.GREEN
 
 
-def aqi_color(v):
-    if v is None:   return GREY
-    if v <= 50:     return GREEN
-    if v <= 100:    return YELLOW
-    if v <= 150:    return ORANGE
-    if v <= 200:    return RED
-    if v <= 300:    return (168, 80, 220)     # purple
-    return (150, 40, 60)                      # maroon
+AQI = [(50, "Good", (60, 214, 120)), (100, "Moderate", (250, 214, 50)), (150, "Sensitive", (255, 140, 40)),
+       (200, "Unhealthy", (255, 66, 66)), (300, "Very bad", (180, 90, 230)), (9999, "Hazard", (170, 40, 70))]
 
 
-def _flame(draw, x, y, col):
-    # tiny 5x7 flame
-    draw.polygon([(x+2, y), (x+4, y+3), (x+3, y+3), (x+4, y+6),
-                  (x, y+6), (x+1, y+4), (x, y+4), (x+2, y+2)], fill=col)
+def aqi_band(v):
+    return next((word, col) for top, word, col in AQI if v <= top)
 
 
-def _compass(bearing):
-    return COMPASS[round((bearing or 0) / 45) % 8] if bearing is not None else "?"
+def compass(deg):
+    return ["N", "NE", "E", "SE", "S", "SW", "W", "NW"][round(deg / 45) % 8]
 
 
-def ink_w(draw, text, font):
-    bb = draw.textbbox((0, 0), text, font=font)
-    return bb[2] - bb[0]
+def heat(fire):
+    """0 = out, 1 = close and uncontained. What the picture burns with."""
+    if (fire["contained"] or 0) >= 100:
+        return 0
+    return max(.25, 1 - fire["dist"] / 220) * (1 - .6 * (fire["contained"] or 0) / 100)
 
 
-# Three fixed horizontal bands. Everything is centred inside its band, so rows
-# never drift with font size and nothing can spill past y=31.
-NAME_BAND = (0, 9)     # fire name + flame
-DIST_BAND = (9, 13)    # the hero: distance + compass
-BOT_BAND  = (22, 10)   # AQI + containment
+def _forest(d, f, h, wind):
+    glow = h * (.85 + .15 * math.sin(f * .5))
+    for y in range(15, 32):
+        d.line([0, y, 63, y], fill=A.mix((5, 8, 20), (170, 54, 14), glow * (y - 15) / 17))
+    A.stars(d, 64, 14, f, 0, 8 if h else 14)
+    rng = random.Random(11)
+    if h:
+        for x in range(64):                                      # the fire line behind the trees
+            top = h * 12 * (.45 + .3 * math.sin(x * .5 + f * .23) + .25 * math.sin(x * 1.3 - f * .41))
+            for i in range(max(1, round(top))):
+                d.point([(x, 30 - i)], fill=A.mix((255, 240, 150), (235, 60, 16), i / max(1, top)))
+        for i in range(round(12 * h)):                           # sparks on the wind
+            a, v = rng.random() * 40, .3 + rng.random() * .4
+            t = (a + f * v) % 26
+            d.point([(round((rng.randrange(64) + t * wind) % 64), round(27 - t))], fill=A.mix((255, 210, 90), (90, 24, 10), t / 26))
+    for i in range(9):
+        x, q = i * 8 + rng.randrange(-1, 3), rng.randrange(6, 11)
+        A.pine(d, x, 31, q, A.mix((10, 34, 28), (26, 14, 12), min(1, h * 1.4)), False)
+    if not h:                                                    # a last wisp of smoke
+        for i in range(16):
+            y = 20 - i
+            d.point([(round(47 + math.sin(i * .5 - f * .12) * (1 + i * .15) + i * wind * .5), y)], fill=A.mix((150, 154, 164), (14, 18, 32), i / 16))
 
 
-def render(data):
-    img = Image.new("RGB", (W, H), (0, 0, 0))
-    d = ImageDraw.Draw(img)
-    fire = data.get("fire")
-
-    if not fire:
-        f, t = fit_text(d, "NO FIRES", W - 2, (12, 11, 10))
-        band_text(d, t, f, 0, 13, GREEN, x=(W - ink_w(d, t, f)) // 2)
-        sf = bfont(8)
-        band_text(d, "in range", sf, 13, 9, GREY, x=(W - ink_w(d, "in range", sf)) // 2)
-        _bottom_row(d, data.get("aqi"), None)
-        return img
-
-    mi = fire["dist"]
-    dcol = dist_color(mi)
-
-    # ── Band 1: fire name (amber) with a small flame ─────────────────────
-    top, h = NAME_BAND
-    _flame(d, 1, top + 1, dcol)
-    nf, name = fit_text(d, fire["name"].upper(), W - 10, (11, 10, 9, 8, 7))
-    band_text(d, name, nf, top, h, AMBER, x=8)
-
-    # ── Band 2: BIG distance + compass (the hero) ────────────────────────
-    top, h = DIST_BAND
-    comp_x, _ = band_text(d, _compass(fire["bearing"]), bfont(12), top, h, WHITE, right=W - 1)
-    mi_str = f"{mi:.0f}mi" if mi >= 10 else f"{mi:.1f}mi"
-    mf, mi_str = fit_text(d, mi_str, comp_x - 3, (15, 14, 13, 12, 11))
-    band_text(d, mi_str, mf, top, h, dcol, x=1)
-
-    # ── Band 3: AQI (left) + containment (right) ─────────────────────────
-    _bottom_row(d, data.get("aqi"), fire["contained"])
-    return img
+def scene_fire(data, n=96):
+    fire, out = data["fire"], []
+    wd = data.get("wind_dir")                                    # where the wind comes from
+    wind = 0 if wd is None else -math.sin(math.radians(wd)) * .8
+    km, h = fire["dist"], heat(fire)
+    col, out_now = dist_color(km), h == 0
+    danger = km < 25 and not out_now
+    name = P.plain(fire["name"]).upper()
+    name = name if P.prose_w(name) <= 64 else fire["name"].title()
+    w = P.prose_w(name)
+    where = f"{km:.0f}" if km >= 10 else f"{km:.1f}"
+    for f in range(n):
+        img, d = S.canvas((5, 8, 20))
+        _forest(d, f, h, wind)
+        x = (64 - w) // 2 if w <= 64 else 1 - round((w - 61) * S.ease((f - 20) / 50))
+        S.outlined(d, x, 1, name, S.AMBER if not out_now else (190, 196, 210), (5, 8, 20))
+        tail = f"km {compass(fire['bearing'])}"
+        x = (64 - len(where) * 12 - 1 - P.prose_w(tail)) // 2
+        P.big(d, x, 10, where, S.GREEN if out_now else col, (8, 6, 10))
+        S.outlined(d, x + len(where) * 12 + 1, 17, tail, S.WHITE, (8, 6, 10))
+        if danger and f % 16 < 9:
+            d.rectangle([0, 0, 63, 31], outline=S.RED)
+        out.append(img)
+    return out
 
 
-def _bottom_row(d, aqi, pct):
-    top, h = BOT_BAND
-    _, x = band_text(d, "AQI", bfont(7), top, h, GREY, x=1)
-    if aqi is not None:
-        _, x = band_text(d, str(int(aqi)), bfont(9), top, h, aqi_color(aqi), x=x + 2)
-    if pct is None:
-        return
-    ps = f"{int(pct)}%"
-    pcol = RED if pct < 25 else (ORANGE if pct < 75 else GREEN)
-    # Right-align containment, shrinking to keep a clear gap from the AQI block.
-    # If even the smallest won't clear it, drop it rather than collide.
-    for sz in (9, 8, 7):
-        f = bfont(sz)
-        if W - 1 - ink_w(d, ps, f) >= x + 3:
-            band_text(d, ps, f, top, h, pcol, right=W - 1)
-            return
+def scene_air(data, n=84):
+    fire, aqi, out = data.get("fire"), data.get("aqi"), []
+    for f in range(n):
+        img, d = S.canvas()
+        if fire:
+            pct = fire["contained"]
+            k = S.ease(f / 28)
+            for i in range(48):                                  # containment ring
+                t = 2 * math.pi * i / 48
+                on = pct is not None and i < 48 * pct / 100 * k
+                for r in (6.2, 7.2):
+                    d.point([(round(8 + math.sin(t) * r), round(8 - math.cos(t) * r))], fill=S.GREEN if on else (96, 30, 20))
+            if pct is not None and pct >= 100:
+                d.line([5, 8, 7, 10], fill=S.GREEN)
+                d.line([7, 10, 11, 6], fill=S.GREEN)
+            elif f % 6 < 3:
+                d.polygon([(8, 4), (10, 8), (9, 11), (7, 11), (6, 8)], fill=(255, 150, 40))
+            else:
+                d.polygon([(7, 4), (10, 8), (9, 11), (7, 11), (5, 8)], fill=(255, 190, 60))
+            s = "? held" if pct is None else f"{pct * k:.0f}% held"
+            P.prose(d, min(19, 64 - P.prose_w(s)), 1, s, S.WHITE)
+            ha = fire["acres"] * HECTARES
+            P.prose(d, 19, 9, f"{ha:,.0f} ha" if ha < 99999 else f"{ha / 1000:.0f}k ha", S.DIM)
+        else:
+            S.prose_c(d, 5, "Air quality", S.WHITE)
+        if aqi is not None:
+            word, col = aqi_band(aqi)
+            x = 0
+            for i, (top, _, c) in enumerate(AQI):
+                d.rectangle([i * 11, 19, i * 11 + 9, 20], fill=A.mix(c, (0, 0, 0), .15 if c == col else .65))
+                lo = AQI[i - 1][0] if i else 0
+                if c == col:
+                    x = i * 11 + 9 * min(1, (aqi - lo) / (min(top, 500) - lo))
+            x *= S.ease(f / 30)
+            d.polygon([(x - 1, 17), (x + 1, 17), (x, 18)], fill=S.WHITE)
+            s = f"Air {aqi:.0f} {word}"
+            s = s if P.prose_w(s) <= 63 else f"{aqi:.0f} {word}"
+            S.prose_c(d, 24, s, col)
+        else:
+            S.prose_c(d, 24, "Air ?", S.DIM)
+        out.append(img)
+    return out
 
 
-def demo_state():
-    return {"fire": {"name": "Little Giant", "dist": 29.1, "bearing": 270,
-                     "acres": 22296, "contained": 0},
-            "aqi": 219, "wind_dir": 188}
+def scene_none(data, n=80):
+    out = []
+    for f in range(n):
+        img, d = S.canvas((5, 8, 20))
+        _forest(d, f, 0, 0)
+        A.moon(d, 55, 6, 4)
+        S.outlined(d, 2, 2, "No fires", S.GREEN, (5, 8, 20))
+        S.outlined(d, 2, 11, "in range", S.WHITE, (5, 8, 20))
+        out.append(img)
+    return out
 
 
-def push(img, background=True):
-    buf = BytesIO()
-    img.save(buf, format="WebP", lossless=True)
-    image_b64 = base64.b64encode(buf.getvalue()).decode()
-    payload = json.dumps({"image": image_b64, "installationID": INSTALLATION_ID,
-                          "background": background}).encode()
-    results = []
-    for device_id, token_env, label in DEVICES:
-        api_key = os.environ.get(token_env)
-        if not api_key:
-            results.append((label, None, f"no {token_env} set - skipping"))
-            continue
-        try:
-            req = urllib.request.Request(
-                f"https://api.tidbyt.com/v0/devices/{device_id}/push",
-                data=payload, method="POST",
-                headers={"Authorization": f"Bearer {api_key}",
-                         "Content-Type": "application/json"})
-            with web.urlopen(req, timeout=15) as r:
-                results.append((label, r.status, None))
-        except Exception as e:
-            results.append((label, None, str(e)))
-    return results
+def frames(data):
+    return S.join(scene_fire(data) if data.get("fire") else scene_none(data), scene_air(data))
 
 
-def run_once(log=print, demo=False):
+def run_once(log=print):
     try:
-        data = demo_state() if demo else get_data()
+        data = get_data()
     except Exception as e:
-        log(f"  data unavailable ({e}) — skipping push")
+        log(f"  data unavailable ({e}) - skipping push")
         return 1
-    img = render(data)
-    if os.environ.get("SAVE_PREVIEW"):
-        img.save(str(Path(__file__).parent / "preview.png"))
-    fire = data.get("fire")
-    if fire:
-        log(f"[{datetime.now():%H:%M:%S}] nearest: {fire['name']} "
-            f"{fire['dist']:.1f}mi {_compass(fire['bearing'])} "
-            f"{fire['contained']}%c | AQI {data.get('aqi')}")
-    else:
-        log(f"[{datetime.now():%H:%M:%S}] no fires in range | AQI {data.get('aqi')}")
-    results = push(img)
-    for label, status, err in results:
-        log(f"  {label} -> {'HTTP ' + str(status) if not err else 'ERROR: ' + err}")
-    active = [r for r in results if not (r[2] and r[2].endswith("skipping"))]
-    if not active:
-        log("No devices configured (set TIDBYT_TOKEN_IW and/or TIDBYT_TOKEN_MANSON).")
-        return 1
-    return 1 if any(r[2] and not r[2].endswith("skipping") for r in results) else 0
+    fire = data["fire"]
+    log((f"nearest: {fire['name']} {fire['dist']:.0f} km {compass(fire['bearing'])} {fire['contained']}% contained"
+         if fire else "no fires in range") + f" | AQI {data['aqi']}")
+    return tidbyt.show(frames(data), INSTALLATION_ID, log=log)
 
 
 if __name__ == "__main__":
-    sys.exit(run_once(demo="--demo" in sys.argv))
+    sys.exit(run_once())

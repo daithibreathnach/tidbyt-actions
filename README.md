@@ -50,37 +50,37 @@ loop still goes red if any fail. All push to **both** Tidbyts unless noted.
 |---|---|---|
 | solar | solarprod | IW HA over tailnet (animated: day curve, all 24 panels, Rivian km) |
 | temps | temps3 | open-meteo (animated: Manson / IW / Dublin live weather, °C) |
-| batteries | batteries | IW HA over tailnet (lowest device battery + family-room presence dot) |
+| batteries | batteries | IW HA over tailnet (animated: lowest device battery as a filling cell, then all four) |
 | pool | pool | IW HA over tailnet (animated: diver picked by water temp, pump hours, heater) |
-| leak | leaksensor | IW HA over tailnet (Droplet flow monitor) |
-| housestatus | housestatus | IW HA over tailnet (door lock + WHO: DAITHI on presence) |
-| rivian | rivianr1s | IW HA over tailnet (SAOIRSE battery % + cabin temp) |
+| leak | leaksensor | IW HA over tailnet (animated: Droplet flow monitor, OK / ALERT / OFFLINE, litres a minute) |
+| housestatus | housestatus | IW HA over tailnet (animated: the house, front door + padlock, DAITHI in the window on presence) |
+| rivian | rivianr1s | IW HA over tailnet (animated: SAOIRSE parked / driving / charging, battery %, range km, cabin °C) |
 | mansonwx | mansonwx | open-meteo (animated: live lake scene, feels-like, next 24 h) |
 | passes | passes | WSDOT ArcGIS (Stevens / Blewett driving rules) + Open-Meteo summit weather |
-| btc | btcprice | CoinGecko / Coinbase |
-| stock | msftstock | Yahoo Finance (MSFT) |
-| planes | planes | adsb.lol (aircraft overhead) |
-| firewatch | firewatch | NIFC + open-meteo |
-| quakes | quakes | USGS earthquake feed |
+| btc | btcprice | CoinGecko / Coinbase (animated: spinning coin, 24 h chart, BTC + ETH) |
+| stock | msftstock | Yahoo Finance (animated: MSFT today vs previous close, then 5 days) |
+| planes | planes | adsb.lol (animated: radar of all aircraft within 56 km, then the nearest one) |
+| firewatch | firewatch | NIFC + open-meteo (animated: nearest wildfire in km, containment, air quality) |
+| quakes | quakes | USGS earthquake feed (animated: seismograph, map with bearing in km, place) |
 | rte | rtenews | RTÉ News RSS (animated: globe intro, top stories by page) |
-| spacex | spacex | Launch Library 2 (next launch) |
-| epoch | epoc | Unix epoch clock (no data) |
+| spacex | spacex | Launch Library 2 (animated: next launch countdown, liftoff, mission; green = visible from IW) |
+| epoch | epoc | Unix epoch clock (animated: true timestamp + 32 bits, next 100 million, 2038 bug) |
 
 ### `tick-slow` — every 2 h
 
 | app | installID | source |
 |---|---|---|
 | rugby | rugby | ESPN core API (Ireland men: last + next) |
-| seahawks | seahawks | ESPN NFL (last + next) |
+| seahawks | seahawks | ESPN NFL (animated: record, last result, next game) |
 | manutd | manutd | ESPN EPL (last + next) |
-| zihua | zihua | open-meteo (Zihuatanejo 3-day highs, °C) |
-| daylight | daylight | daylight length (sunrise/sunset) |
+| zihua | zihua | open-meteo + marine (animated: Zihuatanejo beach now, 3-day highs, sea °C) |
+| daylight | daylight | built-in sun maths (animated: day in time-lapse per house, year curve) |
 | nikibday | nikibday | countdown to date in `NIKIBDAY` Secret (cherry tree by season, days left, cake progress) |
-| xmas | xmas | countdown to 25 Dec |
-| irishword | irishword | built-in (Irish word of the day) |
-| spanishword | spanishword | built-in (Spanish word of the day) |
+| xmas | xmas | built-in countdown to 25 Dec (animated: Santa by season, tree filling with baubles) |
+| irishword | irishword | built-in (animated: Irish word quiz with a picture for each word) |
+| spanishword | spanishword | built-in (animated: Spanish word quiz with a picture for each word) |
 | lake | lake | USGS NWIS (Lake Chelan level, metres) + Open-Meteo sky; animated surface scene and dive |
-| wilde | wilde | built-in (Oscar Wilde quote, scrolls) |
+| wilde | wilde | built-in (animated: Oscar Wilde quote on stage, by page) |
 | prime | prime | built-in (animated: random prime vs divisors, Ulam spiral, facts) |
 | pi | pi | built-in (animated: rolling wheel, digit walk, today's date found in Pi) |
 | dwlogo | dwlogo | bundled image (DW bike logo, animated: bike rolls in, DW drops on) |
@@ -90,8 +90,8 @@ loop still goes red if any fail. All push to **both** Tidbyts unless noted.
 
 | app | installID | source | cadence |
 |---|---|---|---|
-| iss | iss | Celestrak (skyfield) | 30 min |
-| bills | utilitybills | Gmail IMAP (SCE + Chelan PUD) | weekly (Mon) |
+| iss | iss | Celestrak (skyfield; animated: the station, then the next visible pass over each house) | 30 min |
+| bills | utilitybills | Gmail IMAP (SCE + Chelan PUD; animated) | weekly (Mon) |
 
 ### HA-bridge apps (solar, batteries, pool, leak, housestatus, rivian)
 
