@@ -4,7 +4,8 @@ DW bike-logo Tidbyt display -- slot `dwlogo`.
 
 A short scene built from the hand-drawn DW logo (source.png): the empty bike rolls
 in from right to left and stops, DW drops onto it from above, and the front tyre
-goes flat on impact -- which is how the logo is drawn. Then it holds on the logo.
+goes flat on impact -- which is how the logo is drawn. It holds on the logo, then every
+lit pixel of it blows outward in a starburst.
 
 DW is cut straight from the artwork; the bike is redrawn over the same lines so its
 wheels can turn and the tyre can deflate. The bike faces the way it travels, so the
@@ -22,13 +23,13 @@ from lib import tidbyt  # noqa: E402
 
 INSTALLATION_ID = "dwlogo"
 SRC = os.path.join(os.path.dirname(os.path.abspath(__file__)), "source.png")
-INK = (240, 244, 250)      # the D, and the paint dripping off it
+INK = (240, 244, 250)      # the D, and the paint that splashes off it
 GOLD = (255, 176, 30)      # the W: arms, middle v and legs
 BIKE = (45, 165, 235)
 AIR = (150, 160, 175)
 
 FRAME_MS = 50
-ROLL, WAIT, FALL, LAND, HOLD = 30, 10, 9, 26, 120   # frames in each act
+ROLL, WAIT, FALL, LAND, HOLD, BURST = 30, 10, 9, 26, 76, 44   # frames in each act
 
 # Everything is drawn large, in the artwork's own pixels, then shrunk to 64x32.
 SCALE = 13.5
@@ -164,11 +165,50 @@ def frames():
                 extras.append((tyre - 5 - k, 29 - (i % 3) - k * (.12 * i), _fade(AIR, (1 - k / 11) * (1 - (f - 10) / 14))))
         out.append(_compose(_bike(0, max(0, dy) // 3, flat), place(dy), extras))
 
-    flat_bike, landed = _bike(0, 0, 1), place(0)
-    for f in range(HOLD):                                   # 5. hold on the logo, still dripping
-        k = f % 40 - 12
-        drip = [(37, 17 + k * k * .05, INK)] if 0 <= k and 17 + k * k * .05 < 31 else []
-        out.append(_compose(flat_bike, landed, drip))
+    logo = _compose(_bike(0, 0, 1), place(0))
+    out += [logo] * HOLD                                    # 5. hold on the logo
+    return out + _starburst(logo)                           # 6. blow it to bits
+
+
+RAYS = 28
+
+
+def _starburst(logo):
+    """Every lit pixel of `logo` flies outward from the middle in its own colour."""
+    lit = [(x, y, logo.getpixel((x, y))) for y in range(tidbyt.H) for x in range(tidbyt.W)
+           if max(logo.getpixel((x, y)))]
+    cx, cy = (sum(p[i] for p in lit) / len(lit) for i in (0, 1))
+    # Taken in order round the middle, the pixels are shared out evenly between the rays, so
+    # each one heads roughly the way it already lay and no direction is left empty.
+    lit.sort(key=lambda p: math.atan2(p[1] - cy, p[0] - cx))
+    rng = random.Random(4)
+    bits = []
+    for i, (x, y, col) in enumerate(lit):
+        ray = i * RAYS // len(lit)
+        start = math.atan2(y - cy, x - cx)
+        turn = (2 * math.pi * (ray + .5) / RAYS - math.pi - start + math.pi) % (2 * math.pi) - math.pi
+        reach = (46 if ray % 2 else 30) * rng.uniform(.12, 1)      # long and short points, like a star
+        vivid = tuple(c * 255 / max(col) for c in col)
+        bits.append((math.hypot(x - cx, y - cy), start, turn, reach, col, vivid))
+
+    def at(bit, t):
+        r0, start, turn, reach = bit[:4]
+        a = start + turn * min(1, t * 4)
+        r = r0 * max(0, 1 - t * 2) + reach * (1 - (1 - t) ** 3) + 14 * t * t
+        return round(cx + math.cos(a) * r), round(cy + math.sin(a) * r)
+
+    out = [logo.point(lambda p: min(255, p * 2))]                  # a flash as it goes off
+    for f in range(1, BURST):
+        t = f / (BURST - 1)
+        img = Image.new("RGB", (tidbyt.W, tidbyt.H), (0, 0, 0))
+        for back, dim in ((.05, .22), (.025, .45), (0, 1)):        # tail first, bright head on top
+            for bit in bits:
+                x, y = at(bit, max(0, t - back))
+                if 0 <= x < tidbyt.W and 0 <= y < tidbyt.H:
+                    glow = min(1, (1 - t) * 2.2) * dim
+                    new = tuple(round(c * glow) for c in bit[5])
+                    img.putpixel((x, y), tuple(map(max, img.getpixel((x, y)), new)))
+        out.append(img)
     return out
 
 
@@ -182,7 +222,7 @@ def run_once(log=print):
     fr = frames()
     log(f"dwlogo: {len(fr)} frames, {len(fr) * FRAME_MS / 1000:.1f}s")
     if os.environ.get("SAVE_PREVIEW"):
-        fr[-1].save("preview.png")
+        fr[-BURST - 1].save("preview.png")               # the finished logo
     # PIN_FOREGROUND=<device label> shows the card on that one display right now.
     pin = os.environ.get("PIN_FOREGROUND")
     if pin:
