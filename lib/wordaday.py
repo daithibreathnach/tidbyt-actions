@@ -20,9 +20,17 @@ _SLOT_HOURS = 24 // SLOTS_PER_DAY
 
 
 def pick(words, now=None):
-    """Deterministic word for the current 8-hour slot: SLOTS_PER_DAY per day."""
+    """Deterministic word for the current 8-hour slot: SLOTS_PER_DAY per day.
+
+    The lists are grouped by theme (animals, family, colours...), so step through them in big
+    hops rather than in order. A hop sharing no factor with the length still visits every word
+    once before any repeats; about 0.618 of the list keeps each theme well spread out.
+    """
     now = now or datetime.datetime.now(_PACIFIC)
-    return words[(now.toordinal() * SLOTS_PER_DAY + now.hour // _SLOT_HOURS) % len(words)]
+    n = len(words)
+    hop = next(h for h in range(max(1, round(n * .618)), n + 2) if math.gcd(h, n) == 1)
+    slot = now.toordinal() * SLOTS_PER_DAY + now.hour // _SLOT_HOURS
+    return words[slot * hop % n]
 
 
 def _flag(d, y, h, flag, f):
