@@ -42,7 +42,8 @@ to drop a `preview.png` without pushing.
 Apps run in two batched loops — `tick-fast` and `tick-slow` — triggered externally
 by [cron-job.org](https://cron-job.org) hitting each workflow's `workflow_dispatch`,
 plus two apps on their own schedule. One app failing doesn't stop the others; the
-loop still goes red if any fail. All push to **both** Tidbyts unless noted.
+`tick-fast` loop goes red (and GitHub emails) once the same card misses two runs in
+a row (`tools/run_cards.py`); `tick-slow` goes red on any miss. All push to **both** Tidbyts unless noted.
 
 ### `tick-fast` — every 15 min
 

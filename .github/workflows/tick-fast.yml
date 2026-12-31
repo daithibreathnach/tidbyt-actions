@@ -4,7 +4,8 @@ name: tick-fast
 # endpoint every ~15 min (GitHub's own cron is unreliable/throttled for frequent
 # schedules). One job: join the tailnet once (for the HA-bridge apps), then run
 # every frequent app's render+push. One app failing does NOT stop the others;
-# the run goes red if any failed so problems are still visible.
+# the run goes red (and GitHub emails) once the same card has missed two runs in a
+# row, so a one-off blip at a data service stays quiet. See tools/run_cards.py.
 on:
   workflow_dispatch: {}
 
@@ -29,19 +30,28 @@ jobs:
         with:
           authkey: ${{ secrets.TS_AUTHKEY }}   # ephemeral, tag:ci; ACL limits it to HA:8123
       - run: pip install -r requirements.txt
+      # Which cards missed last time. Rolling key: restore the newest, save a fresh one.
+      - name: Restore miss record
+        continue-on-error: true
+        uses: actions/cache/restore@v4
+        with:
+          path: .state
+          key: tick-fast-misses-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: tick-fast-misses-
       - name: Render and push (fast bucket)
         env:
           HA_URL: ${{ secrets.HA_URL }}
           HA_TOKEN: ${{ secrets.HA_TOKEN }}
           TIDBYT_TOKEN_IW: ${{ secrets.TIDBYT_TOKEN_IW }}
           TIDBYT_TOKEN_MANSON: ${{ secrets.TIDBYT_TOKEN_MANSON }}
-        run: |
-          fail=0
-          for a in solar temps batteries pool leak housestatus btc stock planes firewatch quakes rte spacex epoch rivian mansonwx passes prime crewtemp; do
-            echo "::group::$a"
-            if ! python "$a/${a}_tidbyt.py"; then
-              echo "!! $a failed"; fail=1
-            fi
-            echo "::endgroup::"
-          done
-          exit $fail
+        run: >-
+          python tools/run_cards.py .state/tick-fast.json
+          solar temps batteries pool leak housestatus btc stock planes firewatch quakes
+          rte spacex epoch rivian mansonwx passes prime crewtemp
+      - name: Save miss record
+        if: always()
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: .state
+          key: tick-fast-misses-${{ github.run_id }}-${{ github.run_attempt }}
