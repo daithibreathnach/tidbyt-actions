@@ -44,10 +44,13 @@ jobs:
           HA_TOKEN: ${{ secrets.HA_TOKEN }}
           TIDBYT_TOKEN_IW: ${{ secrets.TIDBYT_TOKEN_IW }}
           TIDBYT_TOKEN_MANSON: ${{ secrets.TIDBYT_TOKEN_MANSON }}
+          STRAVA_CLIENT_ID: ${{ secrets.STRAVA_CLIENT_ID }}
+          STRAVA_CLIENT_SECRET: ${{ secrets.STRAVA_CLIENT_SECRET }}
+          STRAVA_REFRESH_TOKEN: ${{ secrets.STRAVA_REFRESH_TOKEN }}
         run: >-
           python tools/run_cards.py .state/tick-fast.json
           solar temps batteries pool leak housestatus btc stock planes firewatch quakes
-          rte spacex epoch rivian mansonwx passes prime crewtemp
+          rte spacex epoch rivian mansonwx passes prime crewtemp strava
       - name: Save miss record
         if: always()
         continue-on-error: true
