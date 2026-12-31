@@ -268,11 +268,10 @@ def scene_pass(p, live, land, n=96):
         S.outlined(d, 63 - P.prose_w(b), 24, b, (255, 150, 120))
         if f < n // 2:
             t = f"{el:.0f}"
-            w = P.prose_w(t + " high") + 4
-            x = (64 - w) // 2
+            x = (64 - P.prose_w(t) - 7 - P.prose_w("up")) // 2    # "high" ran into NW / SE
             S.outlined(d, x, 24, t, S.WHITE)
             P.degree(d, x + P.prose_w(t) + 1, 24, S.WHITE)
-            S.outlined(d, x + P.prose_w(t) + 7, 24, "high", S.WHITE)
+            S.outlined(d, x + P.prose_w(t) + 7, 24, "up", S.WHITE)
         else:
             t = f"{mins} min"
             S.outlined(d, (64 - P.prose_w(t)) // 2, 24, t, S.WHITE)
