@@ -26,6 +26,10 @@ SLOT_SEC = 15 * 60                      # a new country with every 15-minute upd
 TILE = (62, 29)                         # one flag in flags.png
 STEP = 4                                # map.png pixels per degree
 MAP_N, FLAG_N, NAME_N = 58, 40, 90      # frames in each scene
+MAX_BYTES = 138_000                     # Tidbyt refuses big cards: 142 KB went through, 252 KB did not
+# How often the flag moves while it fills the screen, how often behind the words, and how
+# often the map redraws (in frames). Detailed flags step down this list until they fit.
+CALM = ((1, 3, 1), (2, 3, 1), (2, 6, 1), (3, 6, 1), (3, 9, 2), (4, 15, 2), (5, 90, 3))
 SEA, LAND, HERE_COL = (7, 20, 50), (44, 84, 66), (255, 178, 44)
 GOLD, POLE = (255, 206, 84), (176, 182, 194)
 
@@ -129,10 +133,10 @@ def fly(tile, f, back):
     return img
 
 
-def flag_frames(tile, last, n=FLAG_N):
+def flag_frames(tile, last, calm=1, n=FLAG_N):
     back, out = sky(), []
     for f in range(n):
-        img = fly(tile, f, back)
+        img = fly(tile, f // calm * calm, back)
         if f < 9:                                               # open out from the map
             mask = Image.new("L", (S.W, S.H), 0)
             r = 4 + 38 * S.ease(f / 8)
@@ -190,12 +194,12 @@ def layout(c):
     return out
 
 
-def name_frames(c, tile, n=NAME_N):
+def name_frames(c, tile, calm=3, n=NAME_N):
     out, plan, back = [], layout(c), sky()
     starts = (3, 26)                                            # the name first, then the answer
     for f in range(n):
         dim = 1 - .72 * S.ease(f / 10)
-        wave = f if f < 10 else f // 3 * 3                      # calmer behind the words, and a smaller file
+        wave = f if f < 10 else 10 + (f - 10) // calm * calm   # calmer behind the words, and a smaller file
         img = fly(tile, wave + FLAG_N, back).point(lambda v: round(v * dim))
         d = ImageDraw.Draw(img)
         shown = [(m, x + round((1 - S.ease((f - starts[p] + 1) / 7)) * S.W), y, p) for m, x, y, p in plan if f >= starts[p]]
@@ -209,10 +213,19 @@ def name_frames(c, tile, n=NAME_N):
     return out
 
 
+def size_of(frames):
+    return len(tidbyt._encode(frames, S.FRAME_MS)) * 3 // 4
+
+
 def build(c):
-    tile = flag_of(c)
-    a = map_frames(c)
-    return a + flag_frames(tile, a[-1]) + name_frames(c, tile)
+    """The card, as lively as will fit in MAX_BYTES."""
+    tile, a = flag_of(c), map_frames(c)
+    for flag, name, world in CALM:
+        still = [a[min(MAP_N - 1, f // world * world)] for f in range(MAP_N - 1)] + a[-1:]
+        frames = still + flag_frames(tile, a[-1], flag) + name_frames(c, tile, name)
+        if size_of(frames) <= MAX_BYTES:
+            break
+    return frames
 
 
 def main():
