@@ -69,6 +69,7 @@ a row (`tools/run_cards.py`); `tick-slow` goes red on any miss. All push to **bo
 | spacex | spacex | Launch Library 2 (animated: next launch countdown, liftoff, mission; green = visible from IW) |
 | epoch | epoc | Unix epoch clock (animated: true timestamp + 32 bits, next 100 million, 2038 bug) |
 | prime | prime | built-in (animated: random prime vs divisors, Ulam spiral, facts) |
+| countries | countries | built-in (animated: a random country each time; map, flag, name and capital; all 195 before any repeat). Data built by `tools/build_countries.py` from flagcdn.com, Natural Earth and Wikidata |
 
 ### `tick-slow` — every 2 h
 

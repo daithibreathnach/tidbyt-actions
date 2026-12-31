@@ -4,5 +4,7 @@ __pycache__/
 # These are rebuilt at runtime and persisted via actions/cache, never committed.
 **/.state/
 *.png
+!countries/flags.png
+!countries/map.png
 *.bsp
 *.webp

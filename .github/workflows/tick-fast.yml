@@ -50,7 +50,7 @@ jobs:
         run: >-
           python tools/run_cards.py .state/tick-fast.json
           solar temps batteries pool leak housestatus btc stock planes firewatch quakes
-          rte spacex epoch rivian mansonwx passes prime crewtemp strava
+          rte spacex epoch rivian mansonwx passes prime crewtemp strava countries
       - name: Save miss record
         if: always()
         continue-on-error: true

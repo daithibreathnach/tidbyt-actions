@@ -115,3 +115,26 @@ def prose(d, x, y, s, col):
         if dots:
             d.point([(x + i, y + j) for i, j in dots], fill=col)
         x += w + 1
+
+
+# --- the same letters a dot slimmer, for words that only just miss -------------------
+_SLIM = set("abcdeghnopqsuzABCDEFGHKLOPRSUZ")   # these read the same without their middle column
+
+
+def slim_glyph(ch):
+    dots, w = _glyph(ch)
+    if w == 5 and unicodedata.normalize("NFKD", ch)[0] in _SLIM:
+        dots, w = [(i - (i > 2), j) for i, j in dots if i != 2], 4
+    return dots, w
+
+
+def slim_w(s):
+    return sum(slim_glyph(c)[1] + 1 for c in s) - 1 if s else 0
+
+
+def slim(d, x, y, s, col):
+    for ch in s:
+        dots, w = slim_glyph(ch)
+        if dots:
+            d.point([(x + i, y + j) for i, j in dots], fill=col)
+        x += w + 1
