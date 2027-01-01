@@ -1,0 +1,38 @@
+name: rideyear
+
+# This year's rides, km, climbing and hours v last year -> both Tidbyts. Regular updates run in
+# tick-fast; this one is for pinning. Needs the three STRAVA_ Secrets.
+on:
+  workflow_dispatch:
+    inputs:
+      pin:
+        description: "Device label to pin to foreground now (e.g. 'Indian Wells'); blank = normal background push to both"
+        required: false
+        default: ""
+
+concurrency:
+  group: rideyear
+  cancel-in-progress: false
+
+jobs:
+  push:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: System fonts (DejaVu)
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends fonts-dejavu-core
+      - run: pip install -r requirements.txt
+      - name: Render and push
+        env:
+          TIDBYT_TOKEN_IW: ${{ secrets.TIDBYT_TOKEN_IW }}
+          TIDBYT_TOKEN_MANSON: ${{ secrets.TIDBYT_TOKEN_MANSON }}
+          STRAVA_CLIENT_ID: ${{ secrets.STRAVA_CLIENT_ID }}
+          STRAVA_CLIENT_SECRET: ${{ secrets.STRAVA_CLIENT_SECRET }}
+          STRAVA_REFRESH_TOKEN: ${{ secrets.STRAVA_REFRESH_TOKEN }}
+          PIN_FOREGROUND: ${{ inputs.pin }}
+        run: python rideyear/rideyear_tidbyt.py

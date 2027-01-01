@@ -56,12 +56,27 @@ def fetch(today):
     while True:
         got = _call(f"{API}/athlete/activities?after={since}&per_page=200&page={page}", token)
         rides += [{"day": dt.date.fromisoformat(a["start_date_local"][:10]), "km": a["distance"] / 1000,
-                   "up": a["total_elevation_gain"] or 0, "prs": a.get("pr_count") or 0,
+                   "up": a["total_elevation_gain"] or 0, "min": a["moving_time"] / 60, "prs": a.get("pr_count") or 0,
                    "line": (a.get("map") or {}).get("summary_polyline") or ""}
                   for a in got if a.get("sport_type") in RIDES]
         if len(got) < 200:
             return sorted(rides, key=lambda r: r["day"])
         page += 1
+
+
+def fetch_once(today):
+    """fetch(), asked of Strava once per GitHub run and shared by the strava and rideyear cards, to
+    stay well inside Strava's daily limit. The file dies with the run: never cache or upload it."""
+    home = os.environ.get("RUNNER_TEMP")
+    path = os.path.join(home, "rides.json") if home else None
+    if path and os.path.exists(path):
+        with open(path, encoding="utf-8") as f:
+            return [{**r, "day": dt.date.fromisoformat(r["day"])} for r in json.load(f)]
+    rides = fetch(today)
+    if path:
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(rides, f, default=str)
+    return rides
 
 
 def decode(line):
@@ -284,7 +299,7 @@ def run_once(log=print):
         return 1
     today = dt.datetime.now(ZoneInfo("America/Los_Angeles")).date()
     try:
-        rides = fetch(today)
+        rides = fetch_once(today)
     except Exception as e:                                        # the type only: the log is public
         log(f"  Strava unavailable ({type(e).__name__} {getattr(e, 'code', '')}) - skipping push")
         return 1
