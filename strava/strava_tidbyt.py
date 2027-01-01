@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """
-Strava -- slot `strava`. Three scenes from my own rides:
+Strava -- slot `strava`. Two of these three scenes at a time: the latest ride, then
+2 and 3 by turns, changing every 15 minutes. All three at once went by too fast to read.
 
   1. The latest ride: its route traced by a bright dot, with distance, climb and any PRs.
      (Several rides on that day: the longest one.)
@@ -17,6 +18,7 @@ import json
 import math
 import os
 import sys
+import time
 import urllib.parse
 import urllib.request
 from zoneinfo import ZoneInfo
@@ -28,7 +30,7 @@ from lib.weatherart import mix  # noqa: E402
 INSTALLATION_ID = "strava"
 API = "https://www.strava.com/api/v3"
 RIDES = {"Ride", "VirtualRide", "GravelRide", "MountainBikeRide", "EBikeRide", "EMountainBikeRide"}
-RIDE_F, YEAR_F, CLIMB_F = 64, 68, 44             # + two 6-frame slides = 9.4 s
+SCENE_F = 91                                      # two scenes + a 6-frame slide = 9.4 s
 ORANGE, HOT, GHOST, GOLD = (252, 82, 0), (255, 196, 90), (104, 122, 168), (255, 208, 70)
 PEAKS = [("Errigal", 751), ("Rainier", 4392), ("Everest", 8849)]     # metres
 
@@ -122,7 +124,7 @@ def ride_frames(ride, today):
     wide = shape > 1.5
     path = _along(_fit(pts, (1, 1, 62, 21) if wide else (1, 1, 33, 30))[0])
     out = []
-    for f in range(RIDE_F):
+    for f in range(SCENE_F):
         img, d = S.canvas()
         k = S.ease((f - 3) / 40)
         n = round(k * 400)
@@ -139,12 +141,12 @@ def ride_frames(ride, today):
         km = f"{ride['km'] * k:.1f}" if ride["km"] < 100 else f"{ride['km'] * k:.0f}"
         prs = ride["prs"] if k >= 1 else 0
         label, col = when(ride["day"], today), S.DIM
-        if prs and (f - 43) // 7 % 2 == 0:
+        if prs and (f - 43) // 16 % 2 == 1:
             label, col = f"{prs} PR" + ("s" if prs > 1 else ""), GOLD
         up = f"{round(ride['up'] * k)}m"
         if wide:                                                  # map above, one line below
             d.rectangle([0, 23, 63, 31], fill=(0, 0, 0))
-            if f < 52:
+            if f < 68:
                 P.prose(d, 0, 25, f"{km} km", ORANGE)
                 P.small(d, 64 - P.small_w(up), 27, up, S.WHITE)
                 S.arrow(d, 57 - P.small_w(up), 28, True, ORANGE)
@@ -193,9 +195,9 @@ def year_frames(rides, today):
     px = lambda n: round(n / 366 * 55)
     py = lambda v: 30 - v / top * 20
     out = []
-    for f in range(YEAR_F):
+    for f in range(SCENE_F):
         img, d = S.canvas()
-        k = S.ease((f - 2) / 32)
+        k = S.ease((f - 2) / 36)
         now = k * day
         i = int(now)
         for x in range(56):                                       # last year, the whole of it
@@ -209,7 +211,7 @@ def year_frames(rides, today):
         d.line([0, 31, 63, 31], fill=(54, 60, 78))
         for m in range(12):
             d.point([(px(m * 30.5), 31)], fill=(120, 128, 150))
-        if f < 50:
+        if f < 64:
             s = f"{round(mine[i]):,}"
             n = sum(r["day"].year == today.year and r["day"].timetuple().tm_yday <= i for r in rides)
             S.outlined(d, 0, 0, s, ORANGE)
@@ -239,9 +241,9 @@ def climb_frames(rides, today):
     w = 64 / n
     tall = min(17, round(w * .62) + 4)
     out = []
-    for f in range(CLIMB_F):
+    for f in range(SCENE_F):
         img, d = S.canvas((4, 6, 16))
-        k = S.ease((f - 2) / 20)
+        k = S.ease((f - 2) / 28)
         for j in range(n):
             lit = max(0, min(1, times * k - j))
             cx = w * (j + .5)
@@ -258,7 +260,7 @@ def climb_frames(rides, today):
                 x, y = round(cx - .5), 22 - tall
                 d.line([x, y - 3, x, y], fill=S.WHITE)
                 d.point([(x + 1, y - 3), (x + 2, y - 3), (x + 1, y - 2)] + ([(x + 2, y - 2)] if f // 4 % 2 else []), fill=GOLD)
-        if f < 30:
+        if f < 56:
             S.prose_c(d, 24, f"{round(total * k):,} m up", S.WHITE)
         else:
             s = f"{times:.0%} {name}" if times < 1 else f"{times:.1f} {name}s"
@@ -267,12 +269,13 @@ def climb_frames(rides, today):
     return out
 
 
-def build(rides, today):
-    scenes = []
-    if rides:
-        last = max(r["day"] for r in rides)
-        scenes.append(ride_frames(max((r for r in rides if r["day"] == last), key=lambda r: r["km"]), today))
-    return S.join(*scenes, year_frames(rides, today), climb_frames(rides, today))
+def build(rides, today, turn=0):
+    """`turn` picks the second scene: even = the year race, odd = the climbing."""
+    if not rides:
+        return S.join(year_frames(rides, today), climb_frames(rides, today))
+    last = max(r["day"] for r in rides)
+    ride = max((r for r in rides if r["day"] == last), key=lambda r: r["km"])
+    return S.join(ride_frames(ride, today), (climb_frames if turn % 2 else year_frames)(rides, today))
 
 
 def run_once(log=print):
@@ -285,7 +288,7 @@ def run_once(log=print):
     except Exception as e:                                        # the type only: the log is public
         log(f"  Strava unavailable ({type(e).__name__} {getattr(e, 'code', '')}) - skipping push")
         return 1
-    return tidbyt.show(build(rides, today), INSTALLATION_ID, frame_ms=S.FRAME_MS, log=log)
+    return tidbyt.show(build(rides, today, int(time.time() // 900)), INSTALLATION_ID, frame_ms=S.FRAME_MS, log=log)
 
 
 if __name__ == "__main__":

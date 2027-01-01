@@ -65,7 +65,7 @@ a row (`tools/run_cards.py`); `tick-slow` goes red on any miss. All push to **bo
 | firewatch | firewatch | NIFC + open-meteo (animated: nearest wildfire in km, containment, air quality) |
 | quakes | quakes | USGS earthquake feed (animated: seismograph, map with bearing in km, place) |
 | rte | rtenews | RTÉ News RSS (animated: globe intro, top stories by page) |
-| strava | strava | Strava API (animated: latest ride's route, this year racing last year's ghost, climbing as mountains) |
+| strava | strava | Strava API (animated: latest ride's route, then by turns this year racing last year's ghost or climbing as mountains) |
 | spacex | spacex | Launch Library 2 (animated: next launch countdown, liftoff, mission; green = visible from IW) |
 | epoch | epoc | Unix epoch clock (animated: true timestamp + 32 bits, next 100 million, 2038 bug) |
 | prime | prime | built-in (animated: random prime vs divisors, Ulam spiral, facts) |
