@@ -83,6 +83,7 @@ a row (`tools/run_cards.py`); `tick-slow` goes red on any miss. All push to **bo
 | daylight | daylight | built-in sun maths (animated: day in time-lapse per house, year curve) |
 | nikibday | nikibday | countdown to date in `NIKIBDAY` Secret (cherry tree by season, days left, cake progress) |
 | xmas | xmas | built-in countdown to 25 Dec (animated: Santa by season, tree filling with baubles) |
+| thor | thor | built-in (animated: Thor from the Norse myths v a frost giant, then his goat chariot and the days to Thursday, "Thor's day") |
 | irishword | irishword | built-in (animated: Irish word quiz with a picture for each word) |
 | spanishword | spanishword | built-in (animated: Spanish word quiz with a picture for each word) |
 | lake | lake | USGS NWIS (Lake Chelan level, metres) + Open-Meteo sky; animated surface scene and dive |
